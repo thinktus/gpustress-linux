@@ -1,0 +1,810 @@
+#!/usr/bin/env python3
+"""gpustress-gui - desktop front end for the gpustress CLI (Linux).
+
+Why a local web app instead of a GTK/Qt binary: the tool must stay usable on
+any x86-64 desktop without dragging in a GUI toolkit stack.  Python 3 (stdlib
+only) serves one page on 127.0.0.1 and opens it in a chromeless Firefox app
+window; everything else - driver access, verification, reports - is still done
+by the gpustress binary itself, so the GUI can never disagree with the CLI.
+
+The server never writes to the device: it spawns the same command line a user
+would type (after a --preflight), tails its output, parses the progress lines
+for the live meters, and reads NVML directly for the monitor tiles and the
+temperature guard.
+"""
+import argparse
+import ctypes
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+APP = "gpustress"
+VERSION = "2.0.0"
+ALL_LOADS = ["fp32", "fp64", "int64", "fp16", "bf16", "tf32", "fp8", "int8", "int4"]
+MODES = ("stress", "memtest", "fill", "bench")
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def find_binary():
+    env = os.environ.get("GPUSTRESS_BIN")
+    if env and os.access(env, os.X_OK):
+        return env
+    for local in (os.path.join(HERE, "gpustress"),
+                  os.path.join(os.path.dirname(HERE), "gpustress")):
+        if os.access(local, os.X_OK):
+            return local
+    p = shutil.which("gpustress")
+    if p:
+        return p
+    sys.exit("gpustress-gui: gpustress binary not found (set GPUSTRESS_BIN)")
+
+
+def find_html():
+    env = os.environ.get("GPUSTRESS_GUI_HTML")
+    cands = [env] if env else []
+    cands += [os.path.join(HERE, "gui.html"),
+              os.path.join(os.path.dirname(HERE), "share", "gpustress", "gui.html"),
+              "/usr/share/gpustress/gui.html"]
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    sys.exit("gpustress-gui: gui.html not found (set GPUSTRESS_GUI_HTML)")
+
+
+def reports_dir():
+    d = os.environ.get("GPUSTRESS_REPORTS") or os.path.join(
+        os.path.expanduser("~"), "gpustress-reports")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+# --------------------------------------------------------------------- NVML
+class Nvml:
+    """Minimal NVML wrapper. All failures degrade to None, never raise."""
+
+    def __init__(self):
+        self.lib = None
+        self.count = 0
+        try:
+            lib = ctypes.CDLL("libnvidia-ml.so.1")
+        except OSError:
+            return
+        try:
+            if lib.nvmlInit_v2() != 0:
+                return
+        except Exception:
+            return
+        lib.nvmlDeviceGetCount_v2.argtypes = [ctypes.POINTER(ctypes.c_uint)]
+        lib.nvmlDeviceGetHandleByIndex_v2.argtypes = [ctypes.c_uint,
+                                                     ctypes.POINTER(ctypes.c_void_p)]
+        lib.nvmlDeviceGetName.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint]
+        lib.nvmlDeviceGetTemperature.argtypes = [ctypes.c_void_p, ctypes.c_uint,
+                                                ctypes.POINTER(ctypes.c_uint)]
+        lib.nvmlDeviceGetPowerUsage.argtypes = [ctypes.c_void_p,
+                                               ctypes.POINTER(ctypes.c_uint)]
+        lib.nvmlDeviceGetEnforcedPowerLimit.argtypes = [ctypes.c_void_p,
+                                                       ctypes.POINTER(ctypes.c_uint)]
+        lib.nvmlDeviceGetClockInfo.argtypes = [ctypes.c_void_p, ctypes.c_uint,
+                                              ctypes.POINTER(ctypes.c_uint)]
+        lib.nvmlDeviceGetFanSpeed.argtypes = [ctypes.c_void_p,
+                                             ctypes.POINTER(ctypes.c_uint)]
+
+        class Util(ctypes.Structure):
+            _fields_ = [("gpu", ctypes.c_uint), ("memory", ctypes.c_uint)]
+
+        class Mem(ctypes.Structure):
+            _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong),
+                        ("used", ctypes.c_ulonglong)]
+
+        lib.nvmlDeviceGetUtilizationRates.argtypes = [ctypes.c_void_p,
+                                                     ctypes.POINTER(Util)]
+        lib.nvmlDeviceGetMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.POINTER(Mem)]
+        lib.nvmlDeviceGetCurrentClocksThrottleReasons.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulonglong)]
+        self._Util, self._Mem = Util, Mem
+        cnt = ctypes.c_uint()
+        if lib.nvmlDeviceGetCount_v2(ctypes.byref(cnt)) != 0:
+            return
+        self.lib = lib
+        self.count = int(cnt.value)
+
+    def handle(self, idx):
+        h = ctypes.c_void_p()
+        if not self.lib:
+            return None
+        if self.lib.nvmlDeviceGetHandleByIndex_v2(idx, ctypes.byref(h)) != 0:
+            return None
+        return h
+
+    def name(self, h):
+        buf = ctypes.create_string_buffer(128)
+        if self.lib.nvmlDeviceGetName(h, buf, 128) == 0:
+            return buf.value.decode("utf-8", "replace")
+        return ""
+
+    def _u32(self, fn, h, *args):
+        v = ctypes.c_uint()
+        try:
+            if fn(h, *args, ctypes.byref(v)) == 0:
+                return int(v.value)
+        except Exception:
+            pass
+        return None
+
+    def read(self, h):
+        lib = self.lib
+        u = self._u32
+        out = {
+            "temp": u(lib.nvmlDeviceGetTemperature, h, 0),
+            "power_w": None, "power_limit_w": None,
+            "clock_sm": u(lib.nvmlDeviceGetClockInfo, h, 1),
+            "clock_mem": u(lib.nvmlDeviceGetClockInfo, h, 2),
+            "fan": u(lib.nvmlDeviceGetFanSpeed, h),
+            "util": None, "mem_used_mb": None, "mem_total_mb": None,
+            "thr_thermal": False, "thr_power": False,
+        }
+        p = u(lib.nvmlDeviceGetPowerUsage, h)
+        if p is not None:
+            out["power_w"] = round(p / 1000.0, 1)
+        pl = u(lib.nvmlDeviceGetEnforcedPowerLimit, h)
+        if pl is not None:
+            out["power_limit_w"] = round(pl / 1000.0, 1)
+        try:
+            ut = self._Util()
+            if lib.nvmlDeviceGetUtilizationRates(h, ctypes.byref(ut)) == 0:
+                out["util"] = int(ut.gpu)
+        except Exception:
+            pass
+        try:
+            mi = self._Mem()
+            if lib.nvmlDeviceGetMemoryInfo(h, ctypes.byref(mi)) == 0:
+                out["mem_used_mb"] = int(mi.used // (1024 * 1024))
+                out["mem_total_mb"] = int(mi.total // (1024 * 1024))
+        except Exception:
+            pass
+        try:
+            th = ctypes.c_ulonglong()
+            if lib.nvmlDeviceGetCurrentClocksThrottleReasons(h, ctypes.byref(th)) == 0:
+                v = int(th.value)
+                out["thr_thermal"] = bool(v & (0x8 | 0x20 | 0x40))
+                out["thr_power"] = bool(v & (0x4 | 0x80))
+        except Exception:
+            pass
+        return out
+
+
+# ------------------------------------------------------------------ parsing
+RE_GPU_LINE = re.compile(
+    r"^\s*\[(\d+)\]\s+(.+?)\s+(sm_\d+)\s+(\d+)\s+SM\s+(\d+)\s+MB\s*$")
+RE_PROGRESS = re.compile(
+    r"^\[\s*(\d+)s\]\[(\d+)\]\s+(\d+)\s+C\s+(\d+)\s+W\s+(\d+)\s+MHz(.*)$")
+RE_LOWP = re.compile(r"^\[\s*(\d+)s\]\[(\d+)\]\s+lowp\s+(.*)$")
+RE_MEMTEST = re.compile(
+    r"^\[\s*(\d+)s\]\[(\d+)\]\s+memtest pass\s+(\d+)\s+(\d+)\s+C\s+(\d+)\s+W\s+bad\s+(\d+)")
+RE_FILL = re.compile(
+    r"^\[\s*(\d+)s\]\[(\d+)\]\s+fill\s+(\d+)\s+MB/round\s+(\d+)\s+GB/s\s+(\d+)\s+C\s+(\d+)\s+W")
+RE_PAIR = re.compile(r"([a-z0-9]+)\s+([\d.]+)")
+
+
+def classify(text):
+    low = text.lower().strip()
+    if not low:
+        return "info"
+    if ("failed:" in low or "verdict fail" in low or "fail " in low
+            or low.startswith("fail") or "error" in low or "已停止" in text
+            or "温度保护" in text or "cuda_error" in low or "no nvidia gpu" in low):
+        return "err"
+    if ("warn" in low or "skip" in low or "companion off" in low
+            or "failed" in low or "unavailable" in low):
+        return "warn"
+    if ("verdict pass" in low or "all clear" in low or low.startswith("ok ")
+            or low == "ok" or "pass" in low and ("preflight" in low)):
+        return "ok"
+    if low.startswith("stopped") or "已停止" in text:
+        return "err"
+    return "info"
+
+
+def parse_progress(line, live, gpu_idx=None):
+    """Merge one CLI progress line into live[gpu index]."""
+    m = RE_PROGRESS.match(line)
+    if m:
+        g = live.setdefault(int(m.group(2)), {})
+        rest = m.group(6)
+        g["temp"] = int(m.group(3))
+        g["power_w"] = int(m.group(4))
+        g["clock_sm"] = int(m.group(5))
+        f = re.search(r"f32\s+([\d.]+)\s+TFLOPS", rest)
+        if f:
+            g["fp32"] = float(f.group(1))
+        f = re.search(r"f64\s+([\d.]+)", rest)
+        if f:
+            g["fp64"] = float(f.group(1))
+        f = re.search(r"\bint\s+([\d.]+)\s+GIOPS", rest)
+        if f:
+            g["int64"] = float(f.group(1))
+        f = re.search(r"err\s+(\d+)", rest)
+        if f:
+            g["errors"] = int(f.group(1))
+        g["ts"] = time.time()
+        return g
+    m = RE_LOWP.match(line)
+    if m:
+        idx = int(m.group(2))
+        g = live.setdefault(idx, {})
+        for k, v in RE_PAIR.findall(m.group(3)):
+            if k in ("fp16", "bf16", "tf32", "fp8", "int8", "int4"):
+                g[k] = float(v)
+        g["ts"] = time.time()
+        return g
+    m = RE_MEMTEST.match(line)
+    if m:
+        idx = int(m.group(2))
+        g = live.setdefault(idx, {})
+        g["memtest_pass"] = int(m.group(3))
+        g["temp"] = int(m.group(4))
+        g["power_w"] = int(m.group(5))
+        g["bad"] = int(m.group(6))
+        g["ts"] = time.time()
+        return g
+    m = RE_FILL.match(line)
+    if m:
+        idx = int(m.group(2))
+        g = live.setdefault(idx, {})
+        g["fill_mb"] = int(m.group(3))
+        g["bw_gbs"] = int(m.group(4))
+        g["temp"] = int(m.group(5))
+        g["power_w"] = int(m.group(6))
+        g["ts"] = time.time()
+        return g
+    return None
+
+
+# ---------------------------------------------------------------- app state
+class App:
+    def __init__(self, binary, html_path):
+        self.bin = binary
+        self.html_path = html_path
+        self.reports = reports_dir()
+        self.lock = threading.RLock()
+        self.logs = []
+        self.log_seq = 0
+        self.gpus = []
+        self.driver = ""
+        self.tele = {}
+        self.hist = {}
+        self.live = {}
+        self.nvml = Nvml()
+        self.handles = {}
+        self.proc = None
+        self.stop_reason = ""
+        self.started_at = 0.0
+        self.planned = 0
+        self.run = {
+            "state": "idle", "mode": "stress", "seconds": 0, "mem_pct": 80,
+            "gpu": -1, "loads": list(ALL_LOADS), "temp_limit": 85,
+            "cmd": "", "started_at": 0.0, "ended_at": 0.0,
+            "result": None, "error": "",
+            "reports": {"csv": "", "json": ""},
+        }
+        self._probe_gpus()
+        for i in range(len(self.gpus)):
+            idx = self.gpus[i]["index"]
+            h = self.nvml.handle(idx) if self.nvml.lib else None
+            if h:
+                self.handles[idx] = h
+            self.hist[idx] = []
+        self._running = True
+        threading.Thread(target=self._sampler, daemon=True).start()
+
+    # ---- startup probes
+    def _probe_gpus(self):
+        gpus = []
+        try:
+            p = subprocess.run([self.bin, "-l"], capture_output=True, text=True,
+                               timeout=12)
+            txt = (p.stdout or "") + (p.stderr or "")
+            for ln in txt.splitlines():
+                m = RE_GPU_LINE.match(ln)
+                if m:
+                    gpus.append({
+                        "index": int(m.group(1)), "name": m.group(2).strip(),
+                        "arch": m.group(3), "sm_count": int(m.group(4)),
+                        "mem_mb": int(m.group(5)),
+                    })
+                if "driver supports CUDA" in ln or "CUDA driver" in ln:
+                    self.driver = ln.strip()
+        except Exception:
+            pass
+        if not gpus and self.nvml.lib:
+            for i in range(self.nvml.count):
+                h = self.nvml.handle(i)
+                if not h:
+                    continue
+                info = self.nvml.read(h)
+                gpus.append({
+                    "index": i, "name": self.nvml.name(h) or f"GPU {i}",
+                    "arch": "", "sm_count": 0,
+                    "mem_mb": info.get("mem_total_mb") or 0,
+                })
+        self.gpus = gpus
+
+    # ---- logging
+    def log(self, text, kind=None, ts=None):
+        with self.lock:
+            self.log_seq += 1
+            self.logs.append({
+                "n": self.log_seq,
+                "ts": ts or time.strftime("%H:%M:%S"),
+                "kind": kind or classify(text),
+                "text": text,
+            })
+            if len(self.logs) > 5000:
+                del self.logs[:1000]
+
+    # ---- telemetry sampler (1 Hz)
+    def _sampler(self):
+        while self._running:
+            t0 = time.time()
+            try:
+                self._sample_once()
+            except Exception:
+                pass
+            time.sleep(max(0.1, 1.0 - (time.time() - t0)))
+
+    def _sample_once(self):
+        now = time.time()
+        for i, g in enumerate(self.gpus):
+            idx = g["index"]
+            h = self.handles.get(idx)
+            if not h:
+                continue
+            t = self.nvml.read(h)
+            t["ts"] = now
+            with self.lock:
+                self.tele[idx] = t
+                arr = self.hist.setdefault(idx, [])
+                arr.append([now, t.get("temp"), t.get("power_w"),
+                            t.get("power_limit_w"), t.get("util"), t.get("clock_sm")])
+                if len(arr) > 900:
+                    del arr[:200]
+                st = self.run["state"]
+                lim = self.run["temp_limit"]
+                active = (self.run["gpu"] == -1 or self.run["gpu"] == idx)
+                if st == "running" and active and lim and t.get("temp") is not None \
+                        and t["temp"] >= lim and not self.stop_reason:
+                    self.stop_reason = "温度保护"
+                    self.log(f"GPU {idx} 温度 {t['temp']} C 达到保护阈值 {lim} C，立即停止",
+                             "err")
+                    p = self.proc
+                else:
+                    p = None
+            if p is not None:
+                try:
+                    p.terminate()
+                except Exception:
+                    pass
+
+    # ---- reports
+    def _result_from_json(self, path, mode, seconds):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                j = json.load(f)
+        except Exception:
+            return None
+        rows = []
+        all_pass = True
+        for g in j.get("gpus", []):
+            if g.get("verdict") != "PASS":
+                all_pass = False
+            rows.append({
+                "index": g.get("index", 0), "name": g.get("name", ""),
+                "verdict": g.get("verdict", "?"),
+                "elapsed_s": g.get("elapsed_s", 0),
+                "peak_temp_c": g.get("peak_temp_c"),
+                "peak_power_w": g.get("peak_power_w"),
+                "power_limit_w": g.get("power_limit_w"),
+                "errors": g.get("errors", 0),
+                "mem_bad_words": g.get("mem_bad_words", 0),
+                "tflops_fp32": g.get("tflops_fp32"),
+                "gops_int64": g.get("gops_int64"),
+                "bw_gbs": g.get("bw_gbs"),
+                "best_fp32_tflops": g.get("best_fp32_tflops"),
+                "best_fp64_tflops": g.get("best_fp64_tflops"),
+                "best_int64_gops": g.get("best_int64_gops"),
+                "verdict_raw": g.get("verdict"),
+            })
+        return {
+            "verdict": "PASS" if all_pass else "FAIL",
+            "mode": mode, "seconds": seconds,
+            "gpus": rows,
+            "error_message": "; ".join(x.get("verdict_raw", "") for x in rows
+                                       if x.get("verdict") != "PASS")[:200],
+        }
+
+    # ---- running the CLI
+    def start(self, cfg):
+        with self.lock:
+            if self.run["state"] in ("preflight", "running"):
+                return False, "测试正在进行中"
+            if not self.gpus:
+                return False, "没有检测到 NVIDIA GPU"
+            mode = cfg.get("mode", "stress")
+            if mode not in MODES:
+                return False, f"未知的测试模式: {mode}"
+            try:
+                seconds = int(cfg.get("seconds", 60))
+                mem = int(cfg.get("mem", 80))
+                gpu = int(cfg.get("gpu", -1))
+                tlim = int(cfg.get("temp_limit", 0) or 0)
+            except ValueError:
+                return False, "参数不是整数"
+            if seconds < 0 or seconds > 604800:
+                return False, "时长必须在 1 秒到 7 天之间"
+            if mem < 5 or mem > 98:
+                return False, "显存占用必须在 5% 到 98% 之间"
+            if tlim and not (40 <= tlim <= 110):
+                return False, "温度阈值必须在 40 到 110 度之间"
+            if gpu >= len(self.gpus):
+                return False, "GPU 编号不存在"
+            raw_loads = cfg.get("loads")
+            if isinstance(raw_loads, str):
+                raw_loads = [x.strip() for x in raw_loads.split(",") if x.strip()]
+            loads = [x for x in ALL_LOADS if x in (raw_loads or ALL_LOADS)]
+            if not loads:
+                return False, "至少选择一项负载"
+            self.stop_reason = ""
+            self.live = {}
+            self.run.update({
+                "state": "preflight", "mode": mode, "seconds": seconds,
+                "mem_pct": mem, "gpu": gpu, "loads": loads, "temp_limit": tlim,
+                "cmd": "", "started_at": 0.0, "ended_at": 0.0,
+                "result": None, "error": "",
+                "reports": {"csv": "", "json": ""},
+            })
+        threading.Thread(target=self._worker, args=(mode, seconds, mem, gpu,
+                                                    tlim, loads), daemon=True).start()
+        return True, ""
+
+    def _worker(self, mode, seconds, mem, gpu, tlim, loads):
+        self.log(f"前置自检中…（gpustress --preflight）", "cmd")
+        try:
+            pf = subprocess.run([self.bin, "--preflight"], capture_output=True,
+                                text=True, timeout=20)
+            out = (pf.stdout or "") + (pf.stderr or "")
+            for ln in out.splitlines():
+                if ln.strip():
+                    self.log(ln.rstrip(), classify(ln))
+            if pf.returncode != 0:
+                with self.lock:
+                    self.run["state"] = "fail"
+                    self.run["error"] = "前置自检未通过"
+                    self.run["result"] = {"verdict": "FAIL", "reason": "前置自检未通过",
+                                          "mode": mode, "seconds": seconds, "gpus": []}
+                self.log("前置自检未通过，拒绝启动测试", "err")
+                return
+        except Exception as e:
+            self.log(f"无法运行前置自检: {e}", "err")
+            with self.lock:
+                self.run["state"] = "fail"
+                self.run["error"] = "前置自检失败"
+                self.run["result"] = {"verdict": "FAIL", "reason": "前置自检失败",
+                                      "mode": mode, "seconds": seconds, "gpus": []}
+            return
+
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        csv_path = os.path.join(self.reports, f"report-{stamp}.csv")
+        json_path = os.path.join(self.reports, f"report-{stamp}.json")
+        cmd = [self.bin, "--mode", mode, "-t", str(seconds), "-m", str(mem),
+               "--csv", csv_path, "--json", json_path]
+        if gpu >= 0:
+            cmd += ["-g", str(gpu)]
+        if loads != ALL_LOADS:
+            cmd += ["--loads", ",".join(loads)]
+        shown = " ".join(cmd)
+        self.log(shown, "cmd")
+
+        with self.lock:
+            self.run["cmd"] = shown
+            self.run["started_at"] = time.time()
+            self.run["state"] = "running"
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, bufsize=1,
+                                    start_new_session=True)
+        except Exception as e:
+            self.log(f"无法启动 gpustress: {e}", "err")
+            with self.lock:
+                self.run["state"] = "fail"
+                self.run["error"] = str(e)
+            return
+        with self.lock:
+            self.proc = proc
+        try:
+            for raw in proc.stdout:
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                self.log(line)
+                with self.lock:
+                    try:
+                        parse_progress(line, self.live)
+                    except Exception:
+                        pass
+            rc = proc.wait()
+        finally:
+            with self.lock:
+                self.proc = None
+        ended = time.time()
+        reason = self.stop_reason
+        with self.lock:
+            self.run["ended_at"] = ended
+
+        if reason:
+            note = "温度保护" if reason == "温度保护" else "用户手动停止"
+            self.log(f"已停止：{note}（测试未完成，未生成报告）", "err")
+            with self.lock:
+                self.run["state"] = "stopped"
+                self.run["error"] = note
+                self.run["result"] = {"verdict": "STOPPED", "reason": note, "mode": mode,
+                                      "seconds": seconds, "gpus": [],
+                                      "elapsed_s": round(ended - self.run["started_at"], 1)}
+            return
+
+        self.log(f"gpustress 退出码 {rc}", "ok" if rc == 0 else "err")
+        res = self._result_from_json(json_path, mode, seconds)
+        if res is None:
+            res = {"verdict": "FAIL" if rc != 0 else "PASS", "mode": mode,
+                   "seconds": seconds, "gpus": [],
+                   "reason": "报告解析失败" if rc == 0 else ""}
+        for r in res.get("gpus", []):
+            self.log(f"GPU {r['index']} {r['name']}: {r['verdict']}  "
+                     f"峰值 {r['peak_temp_c']} C / {r['peak_power_w']} W  "
+                     f"错误 {r['errors']}", "ok" if r["verdict"] == "PASS" else "err")
+        if rc == 1:
+            res["verdict"] = "FAIL"
+            res.setdefault("reason", "")
+            res["reason"] = res.get("reason") or "校验发现错误"
+        elif rc == 2:
+            res["verdict"] = "FAIL"
+            res["reason"] = res.get("reason") or "环境或参数错误"
+        elif rc == 0 and res.get("verdict") == "PASS":
+            self.log("结论：PASS", "ok")
+        else:
+            self.log("结论：FAIL", "err")
+        with self.lock:
+            self.run["state"] = "pass" if res["verdict"] == "PASS" else "fail"
+            self.run["error"] = res.get("reason", "")
+            self.run["result"] = res
+            self.run["reports"] = {"csv": os.path.basename(csv_path),
+                                   "json": os.path.basename(json_path)}
+
+    def stop(self):
+        with self.lock:
+            if self.run["state"] != "running":
+                return False, "当前没有正在运行的测试"
+            if not self.stop_reason:
+                self.stop_reason = "用户手动停止"
+            p = self.proc
+        if p is not None:
+            try:
+                p.terminate()
+            except Exception:
+                pass
+        return True, ""
+
+    # ---- state snapshot
+    def snapshot(self, since=0):
+        with self.lock:
+            st = dict(self.run)
+            st["running"] = st["state"] in ("preflight", "running")
+            now = time.time()
+            if st["state"] == "running":
+                st["elapsed"] = round(now - st["started_at"], 1)
+            elif st["state"] == "stopped" and st.get("started_at"):
+                st["elapsed"] = st.get("result", {}).get(
+                    "elapsed_s", round(st.get("ended_at", now) - st["started_at"], 1))
+            else:
+                st["elapsed"] = 0
+            logs = [l for l in self.logs if l["n"] > since]
+            tele = []
+            for g in self.gpus:
+                idx = g["index"]
+                t = dict(self.tele.get(idx) or {})
+                tele.append({**g, **t})
+            hist = {}
+            for g in self.gpus:
+                idx = g["index"]
+                hist[str(idx)] = self.hist.get(idx, [])[-480:]
+            live = json.loads(json.dumps(self.live))
+            return {
+                "now": now,
+                "version": VERSION,
+                "driver": self.driver,
+                "gpus": tele,
+                "history": hist,
+                "live": live,
+                "run": st,
+                "logs": logs,
+                "log_seq": self.log_seq,
+            }
+
+
+# ------------------------------------------------------------------- HTTP
+class Handler(BaseHTTPRequestHandler):
+    server_version = "gpustress-gui/" + VERSION
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, code, ctype, body):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except Exception:
+            pass
+
+    def _json(self, obj, code=200):
+        self._send(code, "application/json; charset=utf-8",
+                   json.dumps(obj, ensure_ascii=False))
+
+    def do_GET(self):
+        app = self.server.app
+        u = urlparse(self.path)
+        if u.path in ("/", "/index.html"):
+            try:
+                with open(app.html_path, "rb") as f:
+                    body = f.read()
+                self._send(200, "text/html; charset=utf-8", body)
+            except Exception as e:
+                self._send(500, "text/plain; charset=utf-8", f"gui.html: {e}")
+            return
+        if u.path == "/api/state":
+            q = parse_qs(u.query)
+            try:
+                since = int(q.get("since", ["0"])[0])
+            except ValueError:
+                since = 0
+            self._json(app.snapshot(since))
+            return
+        if u.path == "/api/report":
+            q = parse_qs(u.query)
+            name = os.path.basename(q.get("file", [""])[0])
+            if not re.fullmatch(r"report-[\w.-]+\.(csv|json)", name):
+                self._send(404, "text/plain", "not found")
+                return
+            path = os.path.join(app.reports, name)
+            if not os.path.isfile(path):
+                self._send(404, "text/plain", "not found")
+                return
+            ctype = "text/csv; charset=utf-8" if name.endswith(".csv") else \
+                "application/json; charset=utf-8"
+            with open(path, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if u.path == "/favicon.ico":
+            self._send(204, "image/x-icon", b"")
+            return
+        self._send(404, "text/plain", "not found")
+
+    def do_POST(self):
+        app = self.server.app
+        u = urlparse(self.path)
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n) if n > 0 else b""
+        try:
+            data = json.loads(raw.decode("utf-8")) if raw else {}
+        except Exception:
+            data = {}
+        if u.path == "/api/start":
+            ok, msg = app.start(data)
+            self._json({"ok": ok, "error": msg}, 200 if ok else 400)
+            return
+        if u.path == "/api/stop":
+            ok, msg = app.stop()
+            self._json({"ok": ok, "error": msg}, 200 if ok else 400)
+            return
+        self._send(404, "text/plain", "not found")
+
+
+def pick_port(preferred):
+    if preferred:
+        return preferred
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def open_window(url, browser):
+    """Open a chromeless app window; fall back to the default browser."""
+    if browser == "none":
+        return
+    if browser in ("auto", "firefox"):
+        ff = shutil.which("firefox")
+        if ff:
+            try:
+                subprocess.Popen([ff, "--app=" + url], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL,
+                                 stdin=subprocess.DEVNULL, start_new_session=True)
+                return
+            except Exception:
+                pass
+        if browser == "firefox":
+            return
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+
+def main():
+    ap = argparse.ArgumentParser(description="gpustress GUI (local web app)")
+    ap.add_argument("--port", type=int, default=0, help="listen port (default: random free)")
+    ap.add_argument("--no-browser", action="store_true", help="do not open a window")
+    ap.add_argument("--browser", choices=["auto", "firefox", "default", "none"],
+                    default="auto")
+    args = ap.parse_args()
+
+    binary = find_binary()
+    html = find_html()
+    port = pick_port(args.port)
+    app_obj = App(binary, html)
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.app = app_obj
+    srv.daemon_threads = True
+    url = f"http://127.0.0.1:{port}/"
+    print(f"gpustress-gui {VERSION}  ->  {url}", flush=True)
+    print(f"  binary : {binary}", flush=True)
+    print(f"  reports: {app_obj.reports}", flush=True)
+    if not app_obj.gpus:
+        print("  [warn] no NVIDIA GPU detected - check the driver (nvidia-smi)",
+              flush=True)
+
+    if not args.no_browser:
+        if args.browser == "none":
+            pass
+        else:
+            threading.Thread(target=lambda: (time.sleep(0.3),
+                                             open_window(url, args.browser)),
+                             daemon=True).start()
+
+    def on_term(*_):
+        app_obj.stop()
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGINT, on_term)
+    signal.signal(signal.SIGTERM, on_term)
+    try:
+        srv.serve_forever()
+    except (KeyboardInterrupt, SystemExit):
+        pass
+    finally:
+        app_obj.stop()
+
+
+if __name__ == "__main__":
+    main()

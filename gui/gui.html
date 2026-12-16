@@ -1,0 +1,1177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gpustress · GPU 算力压测</title>
+<style>
+:root{
+  --r:14px; --r2:10px;
+  --font: -apple-system, "Segoe UI", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono", Consolas, monospace;
+}
+body[data-theme="midnight"]{
+  --bg:#080f1c; --bg-grad: radial-gradient(1200px 600px at 85% -10%, rgba(34,211,238,.10), transparent 60%), radial-gradient(900px 500px at -10% 110%, rgba(99,102,241,.10), transparent 55%);
+  --card:#0f1a2e; --card2:#0b1527; --tile:#0b172b; --tile2:#0d1c33; --line:#1d2d4b; --line2:#273b5f;
+  --tx:#e8eefb; --tx2:#9db0cd; --tx3:#6d82a3;
+  --accent:#22d3ee; --accent2:#0ea5e9; --accent-soft:rgba(34,211,238,.12); --accent-tx:#04222b;
+  --green:#34d399; --green-soft:rgba(52,211,153,.12);
+  --red:#f87171; --red-soft:rgba(248,113,113,.12);
+  --amber:#fbbf24; --amber-soft:rgba(251,191,36,.12);
+  --orange:#fb923c; --violet:#a78bfa;
+  --temp:#fb7185; --power:#38bdf8; --util:#34d399;
+  --shadow:0 10px 30px rgba(0,0,0,.35);
+  --track:#16253f;
+  --btn-ghost:rgba(255,255,255,.04);
+}
+body[data-theme="graphite"]{
+  --bg:#0f1012; --bg-grad: radial-gradient(1000px 500px at 90% -10%, rgba(255,255,255,.04), transparent 60%);
+  --card:#191b1f; --card2:#141619; --tile:#14161a; --tile2:#1a1d22; --line:#2a2e35; --line2:#363b44;
+  --tx:#f1f2f4; --tx2:#a5abb6; --tx3:#727985;
+  --accent:#e4e4e7; --accent2:#a1a1aa; --accent-soft:rgba(228,228,231,.10); --accent-tx:#141518;
+  --green:#4ade80; --green-soft:rgba(74,222,128,.12);
+  --red:#f87171; --red-soft:rgba(248,113,113,.12);
+  --amber:#fbbf24; --amber-soft:rgba(251,191,36,.12);
+  --orange:#fb923c; --violet:#a78bfa;
+  --temp:#fb7185; --power:#60a5fa; --util:#4ade80;
+  --shadow:0 10px 30px rgba(0,0,0,.4);
+  --track:#23262c;
+  --btn-ghost:rgba(255,255,255,.04);
+}
+body[data-theme="mist"]{
+  --bg:#eef2f8; --bg-grad: radial-gradient(900px 480px at 90% -10%, rgba(37,99,235,.08), transparent 60%);
+  --card:#ffffff; --card2:#f7f9fd; --tile:#f5f8fd; --tile2:#eef3fb; --line:#dde5f0; --line2:#c9d5e6;
+  --tx:#152036; --tx2:#56657d; --tx3:#8493a8;
+  --accent:#2563eb; --accent2:#1d4ed8; --accent-soft:rgba(37,99,235,.10); --accent-tx:#ffffff;
+  --green:#059669; --green-soft:rgba(5,150,105,.10);
+  --red:#dc2626; --red-soft:rgba(220,38,38,.09);
+  --amber:#b45309; --amber-soft:rgba(180,83,9,.10);
+  --orange:#ea580c; --violet:#7c3aed;
+  --temp:#e11d48; --power:#2563eb; --util:#059669;
+  --shadow:0 8px 24px rgba(30,50,90,.10);
+  --track:#e4ebf6;
+  --btn-ghost:#eaf1fb;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:var(--bg); background-image:var(--bg-grad); color:var(--tx);
+  font-family:var(--font); font-size:13px; line-height:1.45; overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select{font-family:inherit;color:inherit}
+#app{height:100vh; display:flex; flex-direction:column; min-width:1080px}
+/* ---------- top bar ---------- */
+.top{
+  display:flex; align-items:center; gap:18px; padding:10px 16px;
+  background:color-mix(in srgb, var(--card) 82%, transparent);
+  border-bottom:1px solid var(--line); flex:none;
+}
+.brand{display:flex; align-items:center; gap:10px; flex:none}
+.logo{
+  width:34px; height:34px; border-radius:9px; display:grid; place-items:center;
+  background:linear-gradient(145deg, var(--accent), var(--accent2)); color:var(--accent-tx);
+  box-shadow:0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.logo svg{width:20px;height:20px}
+.brand .name{font-weight:700; font-size:16px; letter-spacing:.3px}
+.brand .sub{font-size:11px; color:var(--tx3); margin-top:-1px}
+.gpu-pick{display:flex; align-items:center; gap:12px; min-width:0; flex:1}
+select#gpuSel{
+  appearance:none; -webkit-appearance:none; background:var(--tile2) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M1 1l4 4 4-4' stroke='%239db0cd' stroke-width='1.5' fill='none' stroke-linecap='round'/></svg>") no-repeat right 10px center;
+  border:1px solid var(--line2); border-radius:9px; padding:7px 28px 7px 11px; font-size:12.5px;
+  max-width:340px; min-width:200px; font-weight:600; outline:none; cursor:pointer;
+}
+select#gpuSel:focus{border-color:var(--accent)}
+.spec{font-size:11.5px; color:var(--tx2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.top-right{margin-left:auto; display:flex; align-items:center; gap:14px; flex:none}
+.themes{display:flex; gap:6px; align-items:center}
+.th{width:18px; height:18px; border-radius:50%; border:1px solid var(--line2); cursor:pointer; padding:0; position:relative; overflow:hidden}
+.th i{position:absolute; left:0; width:100%; height:50%}
+.th i:first-child{top:0} .th i:last-child{bottom:0}
+.th.on{outline:2px solid var(--accent); outline-offset:2px}
+.pill{
+  display:inline-flex; align-items:center; gap:7px; padding:5px 12px 5px 10px; border-radius:999px;
+  font-size:12px; font-weight:700; border:1px solid var(--line2); background:var(--tile2); color:var(--tx2);
+  white-space:nowrap; transition:.2s;
+}
+.pill i{width:8px; height:8px; border-radius:50%; background:currentColor; display:inline-block}
+.pill[data-st="preflight"]{color:var(--accent); border-color:color-mix(in srgb,var(--accent) 45%, transparent); background:var(--accent-soft)}
+.pill[data-st="running"]{color:var(--amber); border-color:color-mix(in srgb,var(--amber) 45%, transparent); background:var(--amber-soft)}
+.pill[data-st="pass"]{color:var(--green); border-color:color-mix(in srgb,var(--green) 45%, transparent); background:var(--green-soft)}
+.pill[data-st="fail"],.pill[data-st="stopped"]{color:var(--red); border-color:color-mix(in srgb,var(--red) 45%, transparent); background:var(--red-soft)}
+.pill[data-st="running"] i,.pill[data-st="preflight"] i{animation:pulse 1s infinite ease-in-out}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+/* ---------- layout ---------- */
+.body{display:grid; grid-template-columns:330px minmax(0,1fr); gap:12px; padding:12px 14px 14px; flex:1; min-height:0}
+.side{display:flex; flex-direction:column; min-height:0; gap:0}
+.side-scroll{flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:9px; padding-right:2px; scrollbar-width:thin; scrollbar-color:var(--line2) transparent}
+.side-foot{flex:none; display:flex; flex-direction:column; gap:4px; padding-top:8px}
+.main{display:grid; grid-template-rows:auto auto auto minmax(120px,1fr); gap:10px; min-height:0}
+.card{
+  background:var(--card); border:1px solid var(--line); border-radius:var(--r);
+  padding:12px 14px; box-shadow:var(--shadow); min-width:0;
+}
+.side .card{padding:10px 12px; flex:none}
+.card h3{margin:0 0 8px; font-size:12px; font-weight:700; letter-spacing:.4px; color:var(--tx2); text-transform:none; display:flex; align-items:baseline; gap:8px}
+.card h3 small{font-weight:400; font-size:10.5px; color:var(--tx3); letter-spacing:0}
+.cardhead{display:flex; align-items:center; gap:10px; margin-bottom:8px}
+.cardhead h3{margin:0}
+.note{font-size:11px; color:var(--tx3); margin-left:auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+/* ---------- side controls ---------- */
+.modes{display:flex; flex-direction:column; gap:5px}
+.mode{
+  display:flex; gap:8px; align-items:flex-start; padding:5px 8px; border-radius:8px; cursor:pointer;
+  border:1px solid transparent; background:transparent; text-align:left; width:100%;
+}
+.mode:hover{background:var(--tile2)}
+.mode.on{background:var(--accent-soft); border-color:color-mix(in srgb,var(--accent) 42%, transparent)}
+.mode .radio{width:14px; height:14px; border-radius:50%; border:1.5px solid var(--tx3); margin-top:2px; flex:none; display:grid; place-items:center}
+.mode.on .radio{border-color:var(--accent)}
+.mode.on .radio::after{content:""; width:7px; height:7px; border-radius:50%; background:var(--accent)}
+.mode .mt{display:block; font-weight:600; font-size:12px; line-height:1.3}
+.mode .md{display:block; font-size:10px; color:var(--tx3); margin-top:0}
+.mode.disabled{opacity:.45; cursor:not-allowed}
+.mode .tag{font-size:9.5px; padding:1px 5px; border-radius:4px; background:var(--tile2); color:var(--tx3); margin-left:5px; border:1px solid var(--line)}
+.chips{display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px}
+.chip{
+  border:1px solid var(--line2); background:var(--tile2); color:var(--tx2); border-radius:7px;
+  padding:4px 9px; font-size:11.5px; cursor:pointer; font-weight:600; transition:.12s;
+}
+.chip:hover{border-color:var(--accent); color:var(--tx)}
+.chip.on{background:var(--accent-soft); border-color:var(--accent); color:var(--accent)}
+.row{display:flex; align-items:center; gap:8px; margin:6px 0; font-size:12px; color:var(--tx2)}
+.row .grow{flex:1; min-width:0}
+.row b{color:var(--tx); font-size:12px; font-variant-numeric:tabular-nums; min-width:38px; text-align:right}
+input[type=number]{
+  width:74px; background:var(--tile2); border:1px solid var(--line2); border-radius:7px; padding:4px 7px;
+  font-size:12px; font-weight:600; outline:none; font-variant-numeric:tabular-nums;
+}
+input[type=number]:focus{border-color:var(--accent)}
+input[type=number].bad{border-color:var(--red); color:var(--red)}
+.unit{font-size:11px; color:var(--tx3)}
+input[type=range]{accent-color:var(--accent); height:4px}
+.hint{margin:5px 0 0; font-size:10.5px; color:var(--tx3); line-height:1.4}
+.hint.bad{color:var(--red)}
+.loads{display:grid; grid-template-columns:repeat(3,1fr); gap:5px}
+.ld{
+  border:1px solid var(--line); background:var(--tile); color:var(--tx3); border-radius:8px;
+  padding:5px 4px; cursor:pointer; text-align:center; font-weight:700; font-size:11.5px; transition:border-color .12s, background-color .12s;
+  display:flex; flex-direction:column; gap:1px; align-items:center;
+}
+.ld small{font-weight:500; font-size:9px; letter-spacing:.3px; opacity:.75}
+.ld.on{color:var(--tx); border-color:color-mix(in srgb,var(--accent) 50%, transparent); background:var(--accent-soft)}
+.ld.on:nth-child(1),.ld.on:nth-child(3){border-color:color-mix(in srgb,var(--violet) 45%, transparent); background:color-mix(in srgb,var(--violet) 11%, transparent)}
+.ld.on:nth-child(4),.ld.on:nth-child(5){border-color:color-mix(in srgb,var(--green) 45%, transparent); background:color-mix(in srgb,var(--green) 10%, transparent)}
+.ld.on:nth-child(6),.ld.on:nth-child(7){border-color:color-mix(in srgb,var(--amber) 45%, transparent); background:color-mix(in srgb,var(--amber) 10%, transparent)}
+.ld.on:nth-child(8),.ld.on:nth-child(9){border-color:color-mix(in srgb,var(--orange) 45%, transparent); background:color-mix(in srgb,var(--orange) 10%, transparent)}
+.ld:hover{border-color:var(--accent)}
+.actions{display:flex; gap:8px; flex:none}
+.side-foot .err{min-height:0}
+.btn{
+  flex:1; padding:10px 12px; border-radius:10px; border:1px solid var(--line2); font-weight:700; font-size:13px;
+  cursor:pointer; transition:.15s; background:var(--btn-ghost); color:var(--tx);
+}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2)); border-color:transparent; color:var(--accent-tx); box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 30%, transparent)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost:hover{border-color:var(--red); color:var(--red)}
+.btn:disabled{opacity:.42; cursor:not-allowed; filter:none; box-shadow:none}
+.err{min-height:16px; margin:0; font-size:11px; color:var(--red); flex:none}
+.side.locked .locked-zone{opacity:.55; pointer-events:none}
+/* ---------- monitor + result top row ---------- */
+.toprow{display:grid; grid-template-columns:minmax(0,1fr) 258px; gap:10px; min-width:0}
+.tiles{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px}
+.tile{
+  background:var(--tile); border:1px solid var(--line); border-radius:var(--r2); padding:8px 10px 7px; min-width:0;
+  position:relative; overflow:hidden;
+}
+.tile .lb{font-size:10.5px; color:var(--tx3); letter-spacing:.2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.tile .val{font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.3px; margin-top:1px; line-height:1.15; white-space:nowrap}
+.tile .val small{font-size:11px; font-weight:600; color:var(--tx2); margin-left:3px; letter-spacing:0}
+.tile .sub{font-size:10.5px; color:var(--tx3); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums}
+.tile .bar{height:3px; border-radius:3px; background:var(--track); margin-top:6px; overflow:hidden}
+.tile .bar i{display:block; height:100%; border-radius:3px; background:var(--accent); transition:width .5s linear}
+.tile.t-temp .val{color:var(--temp)} .tile.t-temp .bar i{background:var(--temp)}
+.tile.t-power .val{color:var(--power)} .tile.t-power .bar i{background:var(--power)}
+.tile.t-util .bar i{background:var(--util)}
+.tile.t-thr .val{font-size:16px; padding-top:2px}
+.okc{color:var(--green)} .warnc{color:var(--amber)} .errc{color:var(--red)} .mutec{color:var(--tx3)}
+.gpuextra{margin-top:8px; border-top:1px dashed var(--line); padding-top:6px; display:none; flex-direction:column; gap:3px}
+.gpuextra .ge{display:flex; justify-content:space-between; gap:10px; font-size:11px; color:var(--tx2); font-variant-numeric:tabular-nums}
+/* result card */
+.result{display:flex; flex-direction:column; padding:12px 13px; overflow:hidden}
+.res-head{display:flex; align-items:center; gap:8px; margin-bottom:8px}
+.res-head h3{margin:0}
+.res-body{flex:1; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; min-height:0}
+.res-ico{width:42px; height:42px; border-radius:50%; display:grid; place-items:center; font-size:20px; font-weight:800; margin-bottom:6px; background:var(--tile2); color:var(--tx3); border:1px solid var(--line2)}
+.res-body.pass .res-ico{background:var(--green-soft); color:var(--green); border-color:color-mix(in srgb,var(--green) 45%, transparent)}
+.res-body.fail .res-ico{background:var(--red-soft); color:var(--red); border-color:color-mix(in srgb,var(--red) 45%, transparent)}
+.res-body.stop .res-ico{background:var(--amber-soft); color:var(--amber); border-color:color-mix(in srgb,var(--amber) 45%, transparent)}
+.res-title{font-size:15px; font-weight:800; letter-spacing:.3px}
+.res-body.pass .res-title{color:var(--green)} .res-body.fail .res-title{color:var(--red)} .res-body.stop .res-title{color:var(--amber)}
+.res-sub{font-size:11px; color:var(--tx3); margin-top:1px}
+.res-rows{width:100%; margin-top:8px; display:flex; flex-direction:column; gap:3px; text-align:left}
+.res-rows .rr{display:flex; justify-content:space-between; font-size:11.5px; color:var(--tx2); gap:8px}
+.res-rows .rr b{color:var(--tx); font-variant-numeric:tabular-nums; font-weight:700}
+.res-gpus{width:100%; margin-top:4px; font-size:10.5px; color:var(--tx2); display:flex; flex-direction:column; gap:2px}
+.progress{width:100%; height:5px; border-radius:4px; background:var(--track); overflow:hidden; margin-top:10px}
+.progress i{display:block; height:100%; background:linear-gradient(90deg,var(--accent),var(--accent2)); border-radius:4px; transition:width .5s linear}
+.running-txt{font-size:12px; color:var(--tx2); font-variant-numeric:tabular-nums}
+.res-links{display:flex; gap:6px; margin-top:9px; width:100%}
+.res-links a{
+  flex:1; text-align:center; font-size:11px; font-weight:700; padding:5px 6px; border-radius:7px;
+  border:1px solid var(--line2); color:var(--accent); text-decoration:none; background:var(--tile2);
+}
+.res-links a:hover{border-color:var(--accent)}
+/* ---------- perf strip ---------- */
+.perfGrid{display:grid; grid-template-columns:repeat(9,minmax(0,1fr)); gap:6px}
+.pf{background:var(--tile); border:1px solid var(--line); border-radius:var(--r2); padding:6px 8px 6px; min-width:0}
+.pf .nm{font-size:10px; font-weight:700; color:var(--tx2); letter-spacing:.3px; display:flex; justify-content:space-between; gap:4px}
+.pf .nm span{font-weight:500; color:var(--tx3); font-size:9.5px}
+.pf .v{font-size:16px; font-weight:700; font-variant-numeric:tabular-nums; margin-top:1px; line-height:1.2; color:var(--tx); white-space:nowrap}
+.pf .v.off{color:var(--tx3); font-weight:500}
+.pf .bar{height:3px; background:var(--track); border-radius:2px; margin-top:5px; overflow:hidden}
+.pf .bar i{display:block; height:100%; border-radius:2px; width:0; transition:width .4s linear; background:var(--accent)}
+.pf[data-k="fp32"] .bar i{background:var(--accent)}
+.pf[data-k="fp64"] .bar i{background:var(--violet)}
+.pf[data-k="int64"] .bar i{background:var(--power)}
+.pf[data-k="fp16"] .bar i,.pf[data-k="bf16"] .bar i{background:var(--green)}
+.pf[data-k="tf32"] .bar i,.pf[data-k="fp8"] .bar i{background:var(--amber)}
+.pf[data-k="int8"] .bar i,.pf[data-k="int4"] .bar i{background:var(--orange)}
+/* ---------- chart ---------- */
+.chartCard{display:flex; flex-direction:column; min-height:0; padding:10px 14px 8px}
+.legend{display:flex; gap:12px; font-size:11px; color:var(--tx2); margin-left:auto; align-items:center}
+.legend span{display:inline-flex; align-items:center; gap:5px; white-space:nowrap}
+.legend i{width:14px; height:3px; border-radius:2px; display:inline-block}
+.legend .l1 i{background:var(--temp)} .legend .l2 i{background:var(--power)} .legend .l3 i{background:transparent; border-top:2px dashed var(--tx3); height:0}
+.chart-wrap{position:relative; flex:1; min-height:84px}
+#chart{width:100%; height:100%; display:block}
+.tip{
+  position:absolute; pointer-events:none; background:color-mix(in srgb, var(--card2) 94%, black); border:1px solid var(--line2);
+  border-radius:8px; padding:6px 8px; font-size:11px; line-height:1.45; color:var(--tx); box-shadow:var(--shadow);
+  display:none; white-space:nowrap; z-index:5; font-variant-numeric:tabular-nums;
+}
+/* ---------- log ---------- */
+.logCard{display:flex; flex-direction:column; min-height:0; padding:10px 0 0; overflow:hidden; background:var(--card)}
+.logCard .cardhead{padding:0 14px}
+.log{
+  flex:1; min-height:0; overflow-y:auto; background:#060b15; color:#cbd5e1; font-family:var(--mono);
+  font-size:11.5px; line-height:1.5; padding:8px 12px 10px; border-top:1px solid var(--line);
+  scrollbar-width:thin; scrollbar-color:#2a3a55 transparent;
+}
+.log .ln{white-space:pre-wrap; word-break:break-word; display:flex; gap:9px; padding:0}
+.log .ln .t{color:#5b6b85; flex:none; user-select:none}
+.log .ln .x{min-width:0}
+.log .k-info .x{color:#c9d4e5}
+.log .k-warn .x{color:#fbbf24}
+.log .k-err .x{color:#fb7185}
+.log .k-ok .x{color:#34d399}
+.log .k-cmd .x{color:#60a5fa}
+.log .empty{color:#4b5b75}
+.logcard .note{cursor:pointer}
+.auto-off{color:var(--amber) !important}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line2); border-radius:8px}
+@media (max-height:820px){
+  .tile .val{font-size:18px}
+  .tile{padding:6px 9px 5px}
+}
+</style>
+</head>
+<body data-theme="midnight">
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <div class="logo" title="gpustress">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="7" y="7" width="10" height="10" rx="2"/><rect x="9.6" y="9.6" width="4.8" height="4.8" rx="1" fill="currentColor" stroke="none"/>
+          <path d="M9 3v3M12 3v3M15 3v3M9 18v3M12 18v3M15 18v3M3 9h3M3 12h3M3 15h3M18 9h3M18 12h3M18 15h3"/>
+        </svg>
+      </div>
+      <div>
+        <div class="name">gpustress</div>
+        <div class="sub">GPU 算力压测 · CPU 复核校验</div>
+      </div>
+    </div>
+    <div class="gpu-pick">
+      <select id="gpuSel" title="选择显卡"></select>
+      <div class="spec" id="specLine">正在读取显卡信息…</div>
+    </div>
+    <div class="top-right">
+      <div class="themes" id="themes" title="配色主题"></div>
+      <div class="pill" id="statePill" data-st="idle"><i></i><span>空闲</span></div>
+    </div>
+  </header>
+
+  <div class="body">
+    <aside class="side" id="side">
+      <div class="side-scroll">
+      <section class="card locked-zone">
+        <h3>测试模式</h3>
+        <div class="modes" id="modeList"></div>
+      </section>
+
+      <section class="card locked-zone">
+        <h3>测试时长</h3>
+        <div class="chips" id="durChips"></div>
+        <div class="row" style="margin-bottom:0">
+          <span>自定义</span>
+          <input id="durCustom" type="number" min="1" max="10080" step="1" value="1">
+          <span class="unit">分钟</span>
+          <span class="unit" style="margin-left:auto">上限 10080 分钟（7 天）</span>
+        </div>
+        <p class="hint" id="durHint"></p>
+      </section>
+
+      <section class="card locked-zone">
+        <h3>负载与保护</h3>
+        <div class="row">
+          <span style="width:56px">显存占用</span>
+          <input id="mem" type="range" min="5" max="98" step="1" value="80" class="grow">
+          <b id="memVal">80%</b>
+        </div>
+        <div class="row" style="margin-bottom:0">
+          <span style="width:56px">温度保护</span>
+          <input id="tempLim" type="number" min="0" max="110" step="1" value="85">
+          <span class="unit">℃</span>
+          <span class="unit" style="margin-left:auto">0 = 关闭</span>
+        </div>
+        <p class="hint" id="tempHint">达到该温度立即停止并判定为「已中断」；建议 85 ℃。</p>
+      </section>
+
+      <section class="card locked-zone">
+        <h3>低精度与负载开关 <small>点亮 = 本次参与</small></h3>
+        <div class="loads" id="loadChips"></div>
+        <p class="hint" id="loadHint">FP64 在消费级卡上为 1/64 速率，默认按卡自动跳过；勾选即强制运行。窄格式为标量模拟值，用于横向对比。</p>
+      </section>
+      </div>
+      <div class="side-foot">
+        <div class="actions">
+          <button id="btnStart" class="btn primary">开始测试</button>
+          <button id="btnStop" class="btn ghost" disabled>停止测试</button>
+        </div>
+        <p class="err" id="errLine"></p>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="toprow">
+        <section class="card monitor">
+          <div class="cardhead"><h3>实时监控</h3><span class="note" id="monNote">每秒采样 · NVML</span></div>
+          <div class="tiles" id="monTiles"></div>
+          <div class="gpuextra" id="gpuExtra"></div>
+        </section>
+        <section class="card result">
+          <div class="res-head"><h3>本次运行</h3><span class="note" id="resMode"></span></div>
+          <div class="res-body" id="resBody">
+            <div class="res-ico">–</div>
+            <div class="res-title">等待开始</div>
+            <div class="res-sub">在左侧选择模式与时长，点击「开始测试」</div>
+          </div>
+        </section>
+      </div>
+
+      <section class="card perf">
+        <div class="cardhead"><h3>实时算力</h3><span class="note" id="perfNote">数值来自压测进程的实时输出行</span></div>
+        <div class="perfGrid" id="perfGrid"></div>
+      </section>
+
+      <section class="card chartCard">
+        <div class="cardhead">
+          <h3>趋势曲线</h3>
+          <div class="legend">
+            <span class="l1"><i></i>温度</span>
+            <span class="l2"><i></i>功耗</span>
+            <span class="l3"><i></i>温度阈值</span>
+          </div>
+        </div>
+        <div class="chart-wrap"><canvas id="chart"></canvas><div class="tip" id="tip"></div></div>
+      </section>
+
+      <section class="card logCard">
+        <div class="cardhead"><h3>运行日志</h3><span class="note" id="logNote">自动跟随中</span></div>
+        <div class="log" id="log"><div class="empty">等待测试开始…</div></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const ALL_LOADS = ["fp32","fp64","int64","fp16","bf16","tf32","fp8","int8","int4"];
+const LOAD_META = {
+  fp32:{name:"FP32", sub:"TFLOPS"}, fp64:{name:"FP64", sub:"TFLOPS"},
+  int64:{name:"INT64", sub:"GIOPS"}, fp16:{name:"FP16", sub:"TFLOPS"},
+  bf16:{name:"BF16", sub:"TFLOPS"}, tf32:{name:"TF32", sub:"TFLOPS"},
+  fp8:{name:"FP8", sub:"TFLOPS"}, int8:{name:"INT8", sub:"TOPS"}, int4:{name:"INT4", sub:"TOPS"},
+};
+const PERF_ORDER = ALL_LOADS;
+const PERF_SCALE = {fp32:16,fp64:12,int64:3200,fp16:16,bf16:16,tf32:2.5,fp8:1.2,int8:16,int4:2.4};
+const MODES = [
+  {id:"stress", title:"算力稳定性烤机（附带校验）", desc:"FMA / 整数链满载 + CPU 复算校验", ok:true},
+  {id:"memtest", title:"显存坏块寻址校验", desc:"7 种图样全盘写读，报坏字位置", ok:true},
+  {id:"fill", title:"显存带宽填充测试", desc:"满带宽写入，只压不校验", ok:true},
+  {id:"bench", title:"基准性能跑分（FP32）", desc:"记录每轮峰值，不做校验", ok:true},
+  {id:"gfx", title:"3D 图形压力测试（Direct3D）", desc:"仅 Windows 可用，Linux 下不可选", ok:false},
+];
+const DURS = [[1,"1 分"],[5,"5 分"],[10,"10 分"],[30,"30 分"],[60,"1 时"],[120,"2 时"]];
+const THEMES = [
+  {id:"midnight", name:"午夜", a:"#0b1424", b:"#22d3ee"},
+  {id:"graphite", name:"石墨", a:"#18191c", b:"#a1a1aa"},
+  {id:"mist", name:"晨雾", a:"#eef2f8", b:"#2563eb"},
+];
+const STORE_KEY = "gpustress-gui-v1";
+
+const DEF = {mode:"stress", durMin:1, mem:80, tempLim:85, loads:[...ALL_LOADS],
+             gpu:null, theme:"midnight"};
+let cfg = loadCfg();
+let S = { st:null, logSeq:0, logs:[], follow:true, logCount:0, pollError:false,
+          lastChatter:0 };
+let chartData = null;
+
+function loadCfg(){
+  try{
+    const j = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
+    const c = Object.assign({}, DEF, j);
+    c.loads = Array.isArray(c.loads) ? c.loads.filter(x=>ALL_LOADS.includes(x)) : [...ALL_LOADS];
+    if(!c.loads.length) c.loads = [...ALL_LOADS];
+    if(!MODES.find(m=>m.id===c.mode && m.ok)) c.mode = "stress";
+    if(!DURS.some(d=>d[0]===c.durMin)) { c.durMin = Math.max(1, Math.min(10080, Number(c.durMin)||1)); }
+    return c;
+  }catch(e){ return Object.assign({}, DEF, {loads:[...ALL_LOADS]}); }
+}
+function saveCfg(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); }catch(e){} }
+
+/* ---------------- static UI ---------------- */
+function applyTheme(id){
+  if(!THEMES.find(t=>t.id===id)) id = "midnight";
+  cfg.theme = id; document.body.dataset.theme = id;
+  document.querySelectorAll(".th").forEach(b=>b.classList.toggle("on", b.dataset.id===id));
+  saveCfg();
+}
+function buildThemes(){
+  const box = $("#themes");
+  for(const t of THEMES){
+    const b = document.createElement("button");
+    b.className = "th"; b.dataset.id = t.id; b.title = "主题：" + t.name;
+    b.innerHTML = `<i style="background:${t.a}"></i><i style="background:${t.b}"></i>`;
+    b.onclick = ()=>applyTheme(t.id);
+    box.appendChild(b);
+  }
+}
+function buildModes(){
+  const box = $("#modeList");
+  for(const m of MODES){
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "mode" + (m.ok ? "" : " disabled");
+    b.dataset.id = m.id; b.disabled = !m.ok;
+    b.innerHTML = `<span class="radio"></span><span><span class="mt">${m.title}${m.ok?"":'<span class="tag">仅 Windows</span>'}</span><span class="md">${m.desc}</span></span>`;
+    if(m.ok) b.onclick = ()=>{ cfg.mode = m.id; saveCfg(); renderModes(); };
+    box.appendChild(b);
+  }
+}
+function renderModes(){
+  document.querySelectorAll(".mode").forEach(b=>b.classList.toggle("on", b.dataset.id===cfg.mode));
+}
+function buildDurs(){
+  const box = $("#durChips");
+  for(const [m,label] of DURS){
+    const b = document.createElement("button");
+    b.className = "chip"; b.dataset.min = m; b.textContent = label;
+    b.onclick = ()=>{ cfg.durMin = m; $("#durCustom").value = m; saveCfg(); renderDurs(); };
+    box.appendChild(b);
+  }
+}
+function renderDurs(){
+  document.querySelectorAll("#durChips .chip").forEach(b=>b.classList.toggle("on", Number(b.dataset.min)===cfg.durMin));
+  const inp = $("#durCustom");
+  inp.value = cfg.durMin;
+  inp.classList.remove("bad");
+  const hint = $("#durHint");
+  if(cfg.durMin >= 240){
+    hint.textContent = "时长 ≥ 4 小时：请确认散热与供电，测试期间不要离开。";
+    hint.classList.add("bad");
+  } else if(cfg.mode === "bench"){
+    hint.textContent = "跑分模式建议 1~5 分钟，取每轮峰值。";
+    hint.classList.remove("bad");
+  } else if(cfg.mode === "memtest" || cfg.mode === "fill"){
+    hint.textContent = "建议 5~30 分钟；显存测试会占满所选比例的显存。";
+    hint.classList.remove("bad");
+  } else {
+    hint.textContent = "到达时长后自动停止并给出结论；期间可随时手动停止。";
+    hint.classList.remove("bad");
+  }
+}
+function bindDurCustom(){
+  const inp = $("#durCustom");
+  inp.addEventListener("input", ()=>{
+    const v = Number(inp.value);
+    if(inp.value === "" || !Number.isFinite(v) || v < 1 || v > 10080 || !Number.isInteger(v)){
+      inp.classList.add("bad"); return;
+    }
+    inp.classList.remove("bad"); cfg.durMin = v; saveCfg(); renderDurs();
+  });
+  inp.addEventListener("blur", ()=>{ inp.value = cfg.durMin; inp.classList.remove("bad"); });
+}
+function buildLoads(){
+  const box = $("#loadChips");
+  ALL_LOADS.forEach(k=>{
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "ld"; b.dataset.k = k;
+    b.innerHTML = `<span>${LOAD_META[k].name}</span><small>${LOAD_META[k].sub}</small>`;
+    b.onclick = ()=>toggleLoad(k, b);
+    box.appendChild(b);
+  });
+}
+function renderLoads(){
+  document.querySelectorAll("#loadChips .ld").forEach(b=>b.classList.toggle("on", cfg.loads.includes(b.dataset.k)));
+}
+function toggleLoad(k, btn){
+  const on = cfg.loads.includes(k);
+  if(on && cfg.loads.length === 1){
+    const h = $("#loadHint"); const old = h.textContent;
+    h.textContent = "至少保留一项负载。"; h.classList.add("bad");
+    setTimeout(()=>{ h.textContent = old; h.classList.remove("bad"); }, 1400);
+    return;
+  }
+  if(on) cfg.loads = cfg.loads.filter(x=>x!==k);
+  else cfg.loads = ALL_LOADS.filter(x=>x===k || cfg.loads.includes(x));
+  saveCfg(); renderLoads(); updateStartEnabled();
+}
+function bindMemTemp(){
+  const mem = $("#mem"), memVal = $("#memVal"), tl = $("#tempLim"), th = $("#tempHint");
+  mem.value = cfg.mem; memVal.textContent = cfg.mem + "%";
+  mem.addEventListener("input", ()=>{ cfg.mem = Number(mem.value); memVal.textContent = cfg.mem + "%"; saveCfg(); });
+  tl.value = cfg.tempLim;
+  const upT = ()=>{
+    const v = Number(tl.value);
+    if(tl.value === "" || !Number.isFinite(v) || v < 0 || v > 110){
+      tl.classList.add("bad"); th.textContent = "请输入 0（关闭）或 40~110 之间的阈值。"; th.classList.add("bad"); return false;
+    }
+    tl.classList.remove("bad"); cfg.tempLim = v; saveCfg();
+    th.classList.remove("bad");
+    th.textContent = v === 0 ? "温度保护已关闭。" : `达到 ${v} ℃ 立即停止并判定为「已中断」；建议 85 ℃。`;
+    return true;
+  };
+  tl.addEventListener("input", upT);
+  tl.addEventListener("blur", ()=>{ tl.value = cfg.tempLim; upT(); });
+}
+function buildPerf(){
+  const box = $("#perfGrid");
+  for(const k of PERF_ORDER){
+    const d = document.createElement("div");
+    d.className = "pf"; d.dataset.k = k;
+    d.innerHTML = `<div class="nm">${LOAD_META[k].name}<span>${LOAD_META[k].sub}</span></div>` +
+                  `<div class="v off">—</div><div class="bar"><i></i></div>`;
+    box.appendChild(d);
+  }
+}
+function buildMonitor(){
+  const defs = [
+    {k:"temp", cls:"t-temp", lb:"核心温度"},
+    {k:"power", cls:"t-power", lb:"功耗 / 上限"},
+    {k:"util", cls:"t-util", lb:"GPU 占用"},
+    {k:"vram", cls:"", lb:"显存占用"},
+    {k:"clock", cls:"", lb:"核心频率"},
+    {k:"memclk", cls:"", lb:"显存频率"},
+    {k:"fan", cls:"", lb:"风扇转速"},
+    {k:"thr", cls:"t-thr", lb:"降频状态"},
+  ];
+  const box = $("#monTiles");
+  for(const d of defs){
+    const el = document.createElement("div");
+    el.className = "tile " + d.cls; el.id = "tile-" + d.k;
+    el.innerHTML = `<div class="lb">${d.lb}</div><div class="val">—</div><div class="sub">等待读取</div>` +
+                   (["thr","memclk"].includes(d.k) ? "" : `<div class="bar"><i></i></div>`);
+    box.appendChild(el);
+  }
+}
+buildThemes(); buildModes(); buildDurs(); bindDurCustom(); buildLoads(); bindMemTemp(); buildPerf(); buildMonitor();
+applyTheme(cfg.theme); renderModes(); renderDurs(); renderLoads();
+
+/* ---------------- state helpers ---------------- */
+function selGpu(){
+  if(!S.st) return null;
+  const gs = S.st.gpus || [];
+  if(!gs.length) return null;
+  if(cfg.gpu === null || cfg.gpu === undefined){
+    cfg.gpu = gs.length > 1 ? -1 : gs[0].index;
+  }
+  if(cfg.gpu !== -1 && !gs.find(g=>g.index===cfg.gpu)) cfg.gpu = gs.length > 1 ? -1 : gs[0].index;
+  return cfg.gpu;
+}
+function fmt(v, d=0){ return (v===null || v===undefined || Number.isNaN(v)) ? "—" : Number(v).toFixed(d); }
+function isBusy(){ const r = S.st && S.st.run; return r && (r.state === "preflight" || r.state === "running"); }
+function updateStartEnabled(){
+  $("#btnStart").disabled = isBusy() || !cfg.loads.length || (S.st && (!S.st.gpus || !S.st.gpus.length));
+  $("#btnStop").disabled = !(S.st && S.st.run && S.st.run.state === "running");
+  $("#side").classList.toggle("locked", !!isBusy());
+}
+function syncGpuSelect(){
+  const sel = $("#gpuSel");
+  const gs = (S.st && S.st.gpus) || [];
+  const cur = selGpu();
+  const want = (gs.length > 1 ? "all|" : "") + gs.map(g=>g.index+":"+(g.arch||"")+":"+g.name).join(";");
+  if(sel.dataset.sig !== want){
+    sel.innerHTML = "";
+    if(gs.length > 1){
+      const o = document.createElement("option"); o.value = "-1";
+      o.textContent = `全部 ${gs.length} 张 GPU｜批量测试`; sel.appendChild(o);
+    }
+    for(const g of gs){
+      const o = document.createElement("option"); o.value = String(g.index);
+      o.textContent = `${g.index} ｜ ${g.name}`; sel.appendChild(o);
+    }
+    sel.dataset.sig = want;
+  }
+  sel.value = String(cur ?? 0);
+}
+$("#gpuSel").addEventListener("change", e=>{
+  cfg.gpu = Number(e.target.value); saveCfg(); renderAll(); 
+});
+
+/* ---------------- monitor render ---------------- */
+function aggregateTele(){
+  const gs = (S.st && S.st.gpus) || [];
+  if(!gs.length) return null;
+  const s = selGpu();
+  if(s !== -1){
+    const g = gs.find(x=>x.index===s);
+    return g ? {single:g, all:null, list:gs} : null;
+  }
+  return {single:null, all:gs, list:gs};
+}
+function renderMonitor(){
+  const gs = (S.st && S.st.gpus) || [];
+  const agg = aggregateTele();
+  const note = $("#monNote");
+  if(!gs.length){
+    note.textContent = "未检测到 NVIDIA GPU";
+    return;
+  }
+  const s = selGpu();
+  note.textContent = s === -1 ? "多卡汇总：温度取最热 · 功耗取合计（每秒刷新）" : "每秒采样 · NVML";
+  const one = s !== -1 ? gs.find(g=>g.index===s) : null;
+  const pick = (key, fn) => {
+    if(one) return one[key];
+    if(!agg || !agg.all) return null;
+    return fn(agg.all);
+  };
+  const setTile = (k, valHtml, sub, barPct, barColor) => {
+    const el = $("#tile-"+k); if(!el) return;
+    el.querySelector(".val").innerHTML = valHtml;
+    el.querySelector(".sub").textContent = sub || "";
+    const bar = el.querySelector(".bar i");
+    if(bar){ bar.style.width = Math.max(0, Math.min(100, barPct||0)) + "%"; if(barColor) bar.style.background = barColor; }
+  };
+  const temp = pick("temp", a=>Math.max(-1, ...a.map(g=>g.temp ?? -1)));
+  const tlim = (S.st.run && S.st.run.temp_limit) || cfg.tempLim || 0;
+  setTile("temp", temp==null ? "—" : `${temp}<small>℃</small>`,
+          temp==null ? "无传感器" : (tlim ? `阈值 ${tlim} ℃` : "温度保护已关闭"),
+          temp==null ? 0 : (temp / Math.max(100, tlim ? Math.max(100, tlim+10) : 100)) * 100);
+  const pw = pick("power_w", a=>a.reduce((x,g)=>x+(g.power_w||0),0));
+  const lim = pick("power_limit_w", a=>a.reduce((x,g)=>x+(g.power_limit_w||0),0));
+  setTile("power", pw==null ? "—" : `${fmt(pw, pw<100?1:0)}<small>W</small>`,
+          lim ? `本次上限 ${fmt(lim,0)} W` : "上限未知",
+          lim ? pw/lim*100 : 0);
+  const util = pick("util", a=>Math.max(-1, ...a.map(g=>g.util ?? -1)));
+  setTile("util", util==null ? "—" : `${util}<small>%</small>`, util==null ? "不支持" : (util>=95 ? "接近满载" : ""), util||0);
+  const used = pick("mem_used_mb", a=>a.reduce((x,g)=>x+(g.mem_used_mb||0),0));
+  const total = pick("mem_total_mb", a=>a.reduce((x,g)=>x+(g.mem_total_mb||0),0));
+  setTile("vram", used==null ? "—" : `${(used/1024).toFixed(1)}<small>GB</small>`,
+          total ? `共 ${(total/1024).toFixed(1)} GB · ${Math.round(used/total*100)}%` : "", total ? used/total*100 : 0);
+  const clk = pick("clock_sm", a=>Math.max(-1, ...a.map(g=>g.clock_sm ?? -1)));
+  setTile("clock", clk==null || clk<0 ? "—" : `${clk}<small>MHz</small>`, "",
+          0);
+  const mclk = pick("clock_mem", a=>Math.max(-1, ...a.map(g=>g.clock_mem ?? -1)));
+  setTile("memclk", mclk==null || mclk<0 ? "—" : `${mclk}<small>MHz</small>`, "", 0);
+  const fan = pick("fan", a=>Math.max(-1, ...a.map(g=>g.fan ?? -1)));
+  setTile("fan", (fan==null || fan<0) ? "—" : `${fan}<small>%</small>`,
+          (fan==null || fan<0) ? "该卡无风扇读数" : "", fan||0);
+  const thT = pick("thr_thermal", a=>a.some(g=>g.thr_thermal));
+  const thP = pick("thr_power", a=>a.some(g=>g.thr_power));
+  const el = $("#tile-thr");
+  let txt = "正常", cls = "okc", sub = "thermal / power throttle 均为 0";
+  if(thT){ txt = "热降频"; cls = "errc"; sub = "thermal throttle 触发"; }
+  else if(thP){ txt = "功耗触顶"; cls = ""; sub = "贴着功耗上限运行（正常）"; el.querySelector(".val").style.color = "var(--amber)"; }
+  else { el.querySelector(".val").style.color = ""; }
+  if(thT) el.querySelector(".val").style.color = "var(--red)";
+  el.querySelector(".val").innerHTML = `<span class="${cls}">${txt}</span>`;
+  el.querySelector(".sub").textContent = sub;
+  // per-GPU detail when batch
+  const extra = $("#gpuExtra");
+  if(s === -1 && gs.length > 1){
+    extra.style.display = "flex";
+    extra.innerHTML = gs.map(g=>{
+      const tags = [];
+      if(g.thr_thermal) tags.push('<span class="errc">热降频</span>');
+      if(g.thr_power) tags.push('<span class="warnc">功耗顶格</span>');
+      return `<div class="ge"><span>GPU ${g.index} · ${g.name}</span><span>${g.temp??"—"}℃ · ${fmt(g.power_w,0)}/${fmt(g.power_limit_w,0)} W · ${g.util??"—"}% · ${g.clock_sm??"—"} MHz ${tags.join(" ")}</span></div>`;
+    }).join("");
+    if(one) {} // unreachable
+  } else {
+    extra.style.display = "none";
+  }
+  // spec line
+  if(one){
+    const gb = one.mem_total_mb ? (one.mem_total_mb/1024).toFixed(0) : (one.mem_mb ? (one.mem_mb/1024).toFixed(0) : "?");
+    $("#specLine").textContent = [one.arch || "GPU", one.sm_count ? one.sm_count+" SM" : "", gb+" GB",
+      lim ? "本次上限 "+fmt(lim,0)+" W" : ""].filter(Boolean).join(" ｜ ");
+  } else if(gs.length){
+    const parts = gs.map(g=>`GPU ${g.index}：${fmt(g.power_limit_w,0)} W`);
+    $("#specLine").textContent = `批量 ${gs.length} 张 GPU ｜ ` + parts.join(" ｜ ");
+  }
+}
+
+/* ---------------- live perf ---------------- */
+function liveForSelection(){
+  if(!S.st) return {};
+  const live = S.st.live || {};
+  const s = selGpu();
+  if(s !== -1) return live[String(s)] || {};
+  const out = {}; let any = false;
+  for(const k in live){
+    const v = live[k]; if(!v) continue; any = true;
+    for(const f of ALL_LOADS) if(typeof v[f] === "number") out[f] = (out[f]||0) + v[f];
+    out.errors = Math.max(out.errors||0, v.errors||0);
+  }
+  return any ? out : {};
+}
+function renderPerf(){
+  const g = liveForSelection();
+  const r = S.st && S.st.run;
+  const running = r && r.state === "running";
+  const note = $("#perfNote");
+  if(r && r.state === "preflight") note.textContent = "前置自检中…";
+  else if(running) note.textContent = "运行中 · 数值取自压测进程实时输出（每 1 秒）";
+  else if(r && r.result) note.textContent = r.result.verdict === "STOPPED" ? "中断前最后读数" : "最后一次运行的实时读数（结论见右侧/上方）";
+  else note.textContent = "尚未开始 · 数值来自压测进程的实时输出行";
+  document.querySelectorAll(".pf").forEach(el=>{
+    const k = el.dataset.k;
+    const v = g[k];
+    const vEl = el.querySelector(".v"), bar = el.querySelector(".bar i");
+    if(typeof v === "number" && v > 0){
+      vEl.textContent = v.toFixed(2);
+      vEl.classList.remove("off");
+      bar.style.width = Math.min(100, v / PERF_SCALE[k] * 100) + "%";
+    } else if(k === "fp64" && r && r.mode === "stress" && (r.loads||[]).includes("fp64") && g.fp32 && !running){
+      vEl.textContent = "—"; vEl.classList.add("off"); bar.style.width = "0%";
+    } else {
+      vEl.textContent = "—"; vEl.classList.add("off"); bar.style.width = "0%";
+    }
+  });
+}
+
+/* ---------------- result card ---------------- */
+const MODE_LABEL = {stress:"算力稳定性烤机", memtest:"显存坏块寻址校验", fill:"显存带宽填充测试", bench:"基准性能跑分", gfx:"3D 图形压测"};
+function renderResult(){
+  const r = S.st && S.st.run;
+  const body = $("#resBody"), modeNote = $("#resMode");
+  modeNote.textContent = r && r.mode ? MODE_LABEL[r.mode] || r.mode : "";
+  if(!r || r.state === "idle"){
+    body.className = "res-body";
+    body.innerHTML = `<div class="res-ico">–</div><div class="res-title">等待开始</div>
+      <div class="res-sub">在左侧选择模式与时长，点击「开始测试」</div>`;
+    return;
+  }
+  if(r.state === "preflight"){
+    body.className = "res-body";
+    body.innerHTML = `<div class="res-ico" style="color:var(--accent)">···</div>
+      <div class="res-title" style="color:var(--accent)">前置自检中</div>
+      <div class="res-sub">检查驱动 / NVML / 显卡 / 内核镜像…</div>`;
+    return;
+  }
+  if(r.state === "running"){
+    const total = r.seconds || 0, el = r.elapsed || 0;
+    const pct = total > 0 ? Math.min(100, el / total * 100) : 0;
+    body.className = "res-body";
+    body.innerHTML = `<div class="res-ico" style="color:var(--amber)">▶</div>
+      <div class="res-title" style="color:var(--amber)">测试运行中</div>
+      <div class="running-txt">${MODE_LABEL[r.mode]||r.mode} · ${Math.floor(el)} s / ${total ? total+" s" : "不限时"}</div>
+      <div class="progress"><i style="width:${pct}%"></i></div>
+      <div class="res-sub" style="margin-top:8px">校验在后台线程复核，以下实时值仅供参考</div>`;
+    return;
+  }
+  const res = r.result || {};
+  const v = res.verdict || (r.state === "pass" ? "PASS" : r.state === "fail" ? "FAIL" : "STOPPED");
+  if(v === "STOPPED"){
+    const reason = res.reason || r.error || "已中断";
+    const el = res.elapsed_s != null ? res.elapsed_s : (r.seconds || 0);
+    body.className = "res-body stop";
+    body.innerHTML = `<div class="res-ico">✕</div>
+      <div class="res-title">已中断</div>
+      <div class="res-sub">${esc(reason)}</div>
+      <div class="res-rows">
+        <div class="rr"><span>计划时长</span><b>${r.seconds} s</b></div>
+        <div class="rr"><span>运行时长</span><b>${el} s</b></div>
+        <div class="rr"><span>报告</span><b>未生成（测试未完成）</b></div>
+      </div>`;
+    return;
+  }
+  const ok = v === "PASS";
+  const gs = res.gpus || [];
+  let rowsHtml = "";
+  if(gs.length){
+    const g = gs[0];
+    const peakT = Math.max(-1, ...gs.map(x=>x.peak_temp_c ?? -1));
+    const peakP = gs.reduce((s,x)=>s+(x.peak_power_w||0),0);
+    const errs = gs.reduce((s,x)=>s+(x.errors||0),0);
+    const bad = gs.reduce((s,x)=>s+(x.mem_bad_words||0),0);
+    rowsHtml += `<div class="rr"><span>峰值温度</span><b>${peakT>=0?peakT+" ℃":"—"}</b></div>
+      <div class="rr"><span>${gs.length>1?"合计最高功耗":"本次最高功耗"}</span><b>${peakP||"—"} W</b></div>
+      <div class="rr"><span>校验错误</span><b class="${errs?"errc":""}">${errs}</b></div>`;
+    if(gs.some(x=>x.mem_bad_words)) rowsHtml += `<div class="rr"><span>显存坏字</span><b class="errc">${bad}</b></div>`;
+    if(r.mode === "stress" && g.tflops_fp32 >= 0) rowsHtml += `<div class="rr"><span>FP32 / INT64</span><b>${fmt(g.tflops_fp32,2)} TF · ${fmt(g.gops_int64,0)} GOPS</b></div>`;
+    if(r.mode === "stress" && g.bw_gbs >= 0) rowsHtml += `<div class="rr"><span>带宽</span><b>${fmt(g.bw_gbs,0)} GB/s</b></div>`;
+    if(r.mode === "fill") rowsHtml += `<div class="rr"><span>写带宽</span><b>${fmt(g.bw_gbs,0)} GB/s</b></div>`;
+    if(r.mode === "bench") rowsHtml += `<div class="rr"><span>峰值 FP32 / INT64</span><b>${fmt(g.best_fp32_tflops,2)} TF · ${fmt(g.best_int64_gops,0)} GOPS</b></div>`;
+    if(r.mode === "memtest") rowsHtml += `<div class="rr"><span>显存坏字</span><b class="${bad?"errc":""}">${bad}</b></div>`;
+    rowsHtml += `<div class="rr"><span>用时</span><b>${fmt(gs[0].elapsed_s,1)} s</b></div>`;
+    if(gs.length > 1){
+      rowsHtml += `<div class="res-gpus">` + gs.map(x=>`<div>GPU ${x.index} · ${x.verdict} · ${x.peak_temp_c??"—"}℃ / ${x.peak_power_w??"—"} W</div>`).join("") + `</div>`;
+    }
+  } else {
+    rowsHtml = `<div class="rr"><span>原因</span><b>${esc(res.reason || res.error_message || "未知")}</b></div>`;
+  }
+  const links = [];
+  if(r.reports && r.reports.csv) links.push(`<a href="/api/report?file=${encodeURIComponent(r.reports.csv)}">下载 CSV</a>`);
+  if(r.reports && r.reports.json) links.push(`<a href="/api/report?file=${encodeURIComponent(r.reports.json)}">下载 JSON</a>`);
+  body.className = "res-body " + (ok ? "pass" : "fail");
+  body.innerHTML = `<div class="res-ico">${ok ? "✓" : "✕"}</div>
+    <div class="res-title">${ok ? "测试通过" : "测试失败"}</div>
+    <div class="res-sub">${ok ? (r.mode === "bench" ? "跑分完成 · 峰值取自各轮最佳" : r.mode === "fill" ? "写入完成 · 回读完整性通过" : "校验全部通过 · 数值无错误") : esc(res.reason || res.error_message || "存在校验错误或环境异常")}</div>
+    <div class="res-rows">${rowsHtml}</div>
+    ${links.length ? `<div class="res-links">${links.join("")}</div>` : ""}`;
+}
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+/* ---------------- chart ---------------- */
+function pickHistory(){
+  if(!S.st) return [];
+  const s = selGpu();
+  const hist = S.st.history || {};
+  const gs = (S.st.gpus || []).map(g=>g.index);
+  if(!gs.length) return [];
+  if(s !== -1){
+    const arr = hist[String(s)] || [];
+    return arr.map(a=>({ts:a[0], temp:a[1], power:a[2], limit:a[3], util:a[4], clock:a[5]}));
+  }
+  // aggregate: align from the tail
+  const arrays = gs.map(i=>hist[String(i)] || []);
+  const n = Math.min(...arrays.map(a=>a.length));
+  if(!n) return [];
+  const out = [];
+  for(let k=0;k<n;k++){
+    const idxs = arrays.map(a=>a[a.length-n+k]);
+    out.push({
+      ts: idxs[0][0],
+      temp: Math.max(...idxs.map(a=>a[1] ?? -1)),
+      power: idxs.reduce((x,a)=>x+(a[2]||0),0),
+      limit: idxs.reduce((x,a)=>x+(a[3]||0),0),
+      util: Math.max(...idxs.map(a=>a[4] ?? 0)),
+      clock: Math.max(...idxs.map(a=>a[5] ?? 0)),
+    });
+  }
+  return out;
+}
+function resizeCanvas(){
+  const c = $("#chart"), w = c.clientWidth, h = c.clientHeight;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if(c.width !== Math.round(w*dpr) || c.height !== Math.round(h*dpr)){
+    c.width = Math.round(w*dpr); c.height = Math.round(h*dpr);
+  }
+  return {w, h, dpr};
+}
+function drawChart(){
+  const c = $("#chart"), ctx = c.getContext("2d");
+  const {w, h, dpr} = resizeCanvas();
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  const css = getComputedStyle(document.body);
+  const col = n => css.getPropertyValue(n).trim();
+  const tx3 = col("--tx3") || "#6d82a3", line = col("--line") || "#1d2d4b";
+  const tempC = col("--temp") || "#fb7185", powerC = col("--power") || "#38bdf8", utilC = col("--util") || "#34d399";
+  const data = pickHistory().slice(-150);
+  const padL = 34, padR = 34, padT = 8, padB = 18;
+  const iw = Math.max(10, w - padL - padR), ih = Math.max(10, h - padT - padB);
+  ctx.font = "10px " + (css.getPropertyValue("--font") || "sans-serif");
+  const r = S.st && S.st.run;
+  const tlim = (r && r.temp_limit) || cfg.tempLim || 0;
+  if(data.length < 2){
+    ctx.fillStyle = tx3; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("等待采样数据…", w/2, h/2);
+    chartData = null;
+    return;
+  }
+  let tMax = Math.max(100, ...data.map(d=>d.temp ?? 0), tlim ? tlim + 10 : 0) + 4;
+  tMax = Math.ceil(tMax / 10) * 10;
+  let pMax = Math.max(20, ...data.map(d=>d.power ?? 0), ...data.map(d=>d.limit ?? 0)) * 1.12;
+  pMax = Math.ceil(pMax / 10) * 10;
+  const x = i => padL + (data.length === 1 ? iw/2 : iw * i / (data.length - 1));
+  const yT = v => padT + ih * (1 - (v ?? 0) / tMax);
+  const yP = v => padT + ih * (1 - (v ?? 0) / pMax);
+  // grid
+  ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.globalAlpha = .55;
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for(let k=0;k<=4;k++){
+    const yy = padT + ih * k / 4;
+    ctx.beginPath(); ctx.moveTo(padL, yy + .5); ctx.lineTo(padL + iw, yy + .5); ctx.stroke();
+    ctx.globalAlpha = 1; ctx.fillStyle = tx3;
+    ctx.fillText(Math.round(tMax * (1 - k/4)) + "℃", padL - 5, yy);
+    ctx.textAlign = "left";
+    ctx.fillText(Math.round(pMax * (1 - k/4)) + "W", padL + iw + 5, yy);
+    ctx.textAlign = "right";
+    ctx.globalAlpha = .55;
+  }
+  ctx.globalAlpha = 1;
+  // threshold
+  if(tlim){
+    const yy = yT(tlim);
+    if(yy >= padT && yy <= padT + ih){
+      ctx.save(); ctx.setLineDash([4,4]); ctx.strokeStyle = tx3; ctx.globalAlpha = .8;
+      ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(padL + iw, yy); ctx.stroke(); ctx.restore();
+    }
+  }
+  const lineOf = (key, yfn, color, width) => {
+    ctx.beginPath(); ctx.lineWidth = width; ctx.strokeStyle = color; ctx.lineJoin = "round"; ctx.lineCap = "round";
+    let started = false;
+    data.forEach((d,i)=>{
+      const v = d[key];
+      if(v == null || v < 0){ started = false; return; }
+      const xx = x(i), yy = yfn(v);
+      if(!started){ ctx.moveTo(xx,yy); started = true; } else ctx.lineTo(xx,yy);
+    });
+    ctx.stroke();
+  };
+  // temperature area
+  ctx.save();
+  const grad = ctx.createLinearGradient(0, padT, 0, padT + ih);
+  grad.addColorStop(0, "rgba(251,113,133,.22)"); grad.addColorStop(1, "rgba(251,113,133,0)");
+  ctx.beginPath();
+  let first = null;
+  data.forEach((d,i)=>{ if(d.temp == null) return; const xx = x(i), yy = yT(d.temp);
+    if(first === null){ first = xx; ctx.moveTo(xx, yy); } else ctx.lineTo(xx, yy); });
+  if(first !== null){
+    const lastIdx = data.length - 1;
+    const lastValid = [...data].reverse().find(d=>d.temp != null);
+    if(lastValid){ ctx.lineTo(x(lastIdx), padT + ih); ctx.lineTo(first, padT + ih); ctx.closePath(); ctx.fillStyle = grad; ctx.fill(); }
+  }
+  ctx.restore();
+  lineOf("power", yP, powerC, 1.8);
+  lineOf("temp", yT, tempC, 2.1);
+  // x labels
+  ctx.fillStyle = tx3; ctx.textBaseline = "top"; ctx.textAlign = "left";
+  const fmtT = ts => { const d = new Date(ts*1000); return d.toTimeString().slice(0,8); };
+  ctx.fillText(fmtT(data[0].ts), padL, padT + ih + 4);
+  ctx.textAlign = "right";
+  ctx.fillText(fmtT(data[data.length-1].ts), padL + iw, padT + ih + 4);
+  chartData = {data, x, yT, yP, padL, padR, padT, padB, iw, ih, w, h};
+}
+$("#chart").addEventListener("mousemove", e=>{
+  if(!chartData){ return; }
+  const c = $("#chart"), rc = c.getBoundingClientRect();
+  const mx = e.clientX - rc.left;
+  const {data, padL, iw, yT, yP} = chartData;
+  let idx = Math.round((mx - padL) / iw * (data.length - 1));
+  idx = Math.max(0, Math.min(data.length - 1, idx));
+  const d = data[idx];
+  const tip = $("#tip");
+  tip.style.display = "block";
+  tip.innerHTML = `<b>${new Date(d.ts*1000).toTimeString().slice(0,8)}</b><br>` +
+    `温度 <span style="color:var(--temp)">${d.temp ?? "—"} ℃</span> · 功耗 <span style="color:var(--power)">${d.power ?? "—"} W</span><br>` +
+    `占用 ${d.util ?? "—"}% · 频率 ${d.clock ?? "—"} MHz`;
+  const tw = tip.offsetWidth;
+  let left = mx + 14;
+  if(left + tw > rc.width - 4) left = mx - tw - 14;
+  tip.style.left = Math.max(4, left) + "px";
+  tip.style.top = "6px";
+});
+$("#chart").addEventListener("mouseleave", ()=>{ $("#tip").style.display = "none"; });
+new ResizeObserver(()=>{ drawChart(); }).observe($("#chart"));
+
+/* ---------------- log ---------------- */
+const MAX_LOG_NODES = 2500;
+function renderLogs(){
+  const box = $("#log");
+  if(!S.logs.length && !S.logCount){
+    box.innerHTML = '<div class="empty">等待测试开始…</div>';
+    return;
+  }
+  if(S.logCount === 0) box.innerHTML = "";
+  const frag = document.createDocumentFragment();
+  for(const l of S.logs){
+    const d = document.createElement("div");
+    d.className = "ln k-" + (l.kind || "info");
+    const t = document.createElement("span"); t.className = "t"; t.textContent = l.ts;
+    const x = document.createElement("span"); x.className = "x"; x.textContent = l.text;
+    d.appendChild(t); d.appendChild(x); frag.appendChild(d);
+    S.logCount++;
+  }
+  box.appendChild(frag);
+  while(box.children.length > MAX_LOG_NODES) box.removeChild(box.firstChild);
+  S.logs = [];
+  if(S.follow) box.scrollTop = box.scrollHeight;
+}
+const logEl = $("#log");
+logEl.addEventListener("scroll", ()=>{
+  const near = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 24;
+  if(near !== S.follow){
+    S.follow = near;
+    updateLogNote();
+  }
+});
+function updateLogNote(){
+  const n = $("#logNote");
+  if(S.follow){ n.textContent = "自动跟随中"; n.classList.remove("auto-off"); }
+  else { n.textContent = "已暂停跟随 · 点此回到底部"; n.classList.add("auto-off"); }
+}
+$("#logNote").addEventListener("click", ()=>{
+  S.follow = true; logEl.scrollTop = logEl.scrollHeight; updateLogNote();
+});
+updateLogNote();
+
+/* ---------------- top pill ---------------- */
+function renderPill(){
+  const r = S.st && S.st.run;
+  const st = r ? r.state : "idle";
+  const pill = $("#statePill");
+  const map = {idle:["空闲","idle"], preflight:["前置自检中","preflight"], running:["测试运行中","running"],
+               pass:["✓ 测试通过","pass"], fail:["✕ 测试失败","fail"], stopped:["✕ 已中断","stopped"]};
+  let [txt, cls] = map[st] || map.idle;
+  if(st === "running" && r.seconds > 0) txt = `测试运行中 · ${Math.floor(r.elapsed||0)}/${r.seconds}s`;
+  pill.dataset.st = cls;
+  pill.querySelector("span").textContent = txt;
+}
+function renderAll(){
+  if(!S.st) return;
+  syncGpuSelect(); renderMonitor(); renderPerf(); renderResult(); renderPill(); drawChart(); updateStartEnabled();
+}
+
+/* ---------------- actions ---------------- */
+$("#btnStart").addEventListener("click", async ()=>{
+  const err = $("#errLine"); err.textContent = "";
+  // validate custom duration input
+  const inp = $("#durCustom");
+  if(inp.classList.contains("bad") || !cfg.durMin){ err.textContent = "测试时长不合法，请输入 1~10080 的整数分钟。"; return; }
+  if(!cfg.loads.length){ err.textContent = "至少选择一项负载。"; return; }
+  const tl = Number($("#tempLim").value);
+  if($("#tempLim").classList.contains("bad") || !Number.isFinite(tl) || (tl !== 0 && (tl < 40 || tl > 110))){
+    err.textContent = "温度保护阈值不合法：填 0 关闭，或 40~110。"; return;
+  }
+  if(cfg.durMin >= 240 && !confirm(`测试时长 ${cfg.durMin} 分钟（≥4 小时），确认继续？`)) return;
+  const sel = selGpu();
+  const payload = {
+    mode: cfg.mode, seconds: Math.round(cfg.durMin * 60), mem: cfg.mem,
+    gpu: sel === null ? -1 : sel, temp_limit: tl,
+    loads: ALL_LOADS.filter(k=>cfg.loads.includes(k)),
+  };
+  $("#btnStart").disabled = true;
+  try{
+    const res = await fetch("/api/start", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+    const j = await res.json();
+    if(!j.ok){ err.textContent = j.error || "启动失败"; }
+  }catch(e){ err.textContent = "无法连接 gpustress-gui 服务"; }
+  poll();
+});
+$("#btnStop").addEventListener("click", async ()=>{
+  const err = $("#errLine"); err.textContent = "";
+  try{
+    const res = await fetch("/api/stop", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"});
+    const j = await res.json();
+    if(!j.ok) err.textContent = j.error || "停止失败";
+  }catch(e){ err.textContent = "无法连接 gpustress-gui 服务"; }
+  poll();
+});
+
+/* ---------------- polling ---------------- */
+let polling = false;
+async function poll(){
+  if(polling) return; polling = true;
+  try{
+    const res = await fetch("/api/state?since=" + S.logSeq, {cache:"no-store"});
+    if(!res.ok) throw new Error("HTTP " + res.status);
+    const j = await res.json();
+    S.st = j;
+    if(typeof j.log_seq === "number") S.logSeq = j.log_seq;
+    if(j.logs && j.logs.length){ S.logs.push(...j.logs); renderLogs(); }
+    renderAll();
+  }catch(e){
+    if(!S.pollError){
+      S.pollError = true;
+      const p = $("#statePill"); p.dataset.st = "fail"; p.querySelector("span").textContent = "连接已断开";
+    }
+  } finally {
+    polling = false;
+    setTimeout(poll, document.hidden ? 1500 : 650);
+  }
+}
+
+/* ---------------- preview mode (visual check, no backend) ---------------- */
+function setupPreview(kind){
+  const now = Date.now()/1000;
+  const hist = [];
+  for(let i=0;i<120;i++){
+    const t = now - (119-i);
+    const ph = i/119;
+    hist.push([t, Math.round(54 + 7*Math.sin(ph*3.1)+1.5*Math.sin(i*.7)), Math.round(52 + 6*Math.sin(ph*2.3+1)+2*Math.sin(i*.9)),
+               55, Math.round(94 + 5*Math.sin(i*.8)), Math.round(2520 + 60*Math.sin(i*.5))]);
+  }
+  const gpu = {index:0, name:"NVIDIA GeForce RTX 4060 Laptop GPU", arch:"sm_89", sm_count:24, mem_mb:7781,
+    temp:61, power_w:58, power_limit_w:55, util:97, clock_sm:2580, clock_mem:8000,
+    mem_used_mb:6700, mem_total_mb:8188, fan:null, thr_thermal:false, thr_power:true};
+  const logs = [
+    {n:1, ts:"23:20:01", kind:"cmd", text:"前置自检中…（gpustress --preflight）"},
+    {n:2, ts:"23:20:01", kind:"ok", text:"OK   driver-api  libcuda.so, driver 13.0"},
+    {n:3, ts:"23:20:01", kind:"ok", text:"OK   nvml        libnvidia-ml.so, sensors available"},
+    {n:4, ts:"23:20:01", kind:"ok", text:"OK   device 0    NVIDIA GeForce RTX 4060 Laptop GPU  sm_89  24 SM  7781 MB"},
+    {n:5, ts:"23:20:01", kind:"ok", text:"OK   image 0     sm_89 cubin embedded (native code)"},
+    {n:6, ts:"23:20:01", kind:"ok", text:"preflight: all clear"},
+    {n:7, ts:"23:20:01", kind:"cmd", text:"/usr/bin/gpustress --mode stress -t 60 -m 80 --csv /home/pc/gpustress-reports/report-20261216-232001.csv --json /home/pc/gpustress-reports/report-20261216-232001.json"},
+    {n:8, ts:"23:20:02", kind:"info", text:"gpustress - CUDA driver 13.0 (driver API, no runtime linked)"},
+    {n:9, ts:"23:20:02", kind:"info", text:"stress: 60 seconds; VRAM 80%; 1 GPU(s)"},
+    {n:10, ts:"23:20:02", kind:"warn", text:"  [0] 3D companion off: the 3D mode needs Direct3D 11, which only exists on Windows"},
+    {n:11, ts:"23:20:03", kind:"info", text:"[  1s][0]  59 C    56 W  2580 MHz  f32 11.84 TFLOPS  int 2736.0 GIOPS  err 0"},
+    {n:12, ts:"23:20:04", kind:"info", text:"[  2s][0]  60 C    56 W  2580 MHz  f32 10.84 TFLOPS  int 2558.6 GIOPS  err 0"},
+    {n:13, ts:"23:20:04", kind:"info", text:"[  2s][0] lowp fp16 6.31 bf16 7.56 tf32 1.27 fp8 0.65 TFLOPS | int8 11.74 TOPS | int4 1.62 TOPS"},
+  ];
+  let run = {state:"idle", mode:"stress", seconds:60, mem_pct:80, gpu:0, loads:[...ALL_LOADS], temp_limit:85,
+             elapsed:0, started_at:0, cmd:"", result:null, error:"", reports:{csv:"",json:""}};
+  let live = {};
+  if(kind === "preflight"){ run.state = "preflight"; live = {}; }
+  if(kind === "running" || kind === "pass" || kind === "fail"){
+    run.state = kind === "running" ? "running" : kind;
+    run.elapsed = kind === "running" ? 23.4 : 60.1;
+    run.started_at = now - run.elapsed;
+    live = {0:{fp32:10.24, fp64:0.31, int64:2581.2, fp16:6.58, bf16:8.01, tf32:1.29, fp8:0.66, int8:11.91, int4:1.61, errors:0}};
+    if(kind === "pass"){
+      run.reports = {csv:"report-20261216-232001.csv", json:"report-20261216-232001.json"};
+      run.result = {verdict:"PASS", mode:"stress", seconds:60, gpus:[{index:0, name:gpu.name, verdict:"PASS", elapsed_s:60.1,
+        peak_temp_c:61, peak_power_w:56, power_limit_w:55, errors:0, mem_bad_words:0,
+        tflops_fp32:10.24, gops_int64:2581.2, bw_gbs:225.8}]};
+    }
+    if(kind === "fail"){
+      run.result = {verdict:"FAIL", mode:"stress", seconds:60, reason:"校验发现错误",
+        gpus:[{index:0, name:gpu.name, verdict:"FAIL", elapsed_s:60.1, peak_temp_c:72, peak_power_w:56,
+               power_limit_w:55, errors:12, mem_bad_words:0, tflops_fp32:9.87, gops_int64:2400.1, bw_gbs:220.4}]};
+    }
+  }
+  if(kind === "stopped"){
+    run.state = "stopped"; run.elapsed = 18.2; run.temp_limit = 85;
+    run.error = "温度保护";
+    run.result = {verdict:"STOPPED", reason:"温度保护", mode:"stress", seconds:600, elapsed_s:18.2, gpus:[]};
+  }
+  const st = {now, version:"2.0.0", driver:"driver supports CUDA 13.0", gpus:[gpu],
+    history:{"0":hist}, live, run, logs, log_seq: logs.length};
+  S.st = st; S.logSeq = st.log_seq; S.logs.push(...logs);
+  cfg.gpu = 0; renderLogs(); renderAll();
+}
+/* small scriptable handle (used by the packaging smoke test and for console tinkering) */
+window.__gpustress = {
+  state: ()=>S.st, config: ()=>cfg, renderModes, renderDurs, renderLoads, renderAll, saveCfg,
+};
+const _q = new URLSearchParams(location.search);
+if(_q.has("preview")){ setupPreview(_q.get("preview")); } else { poll(); }
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=gpustress
+Name[zh_CN]=gpustress GPU 压测
+GenericName=GPU Stress Test
+GenericName[zh_CN]=GPU 算力压测
+Comment=GPU compute stress test with CPU verification
+Comment[zh_CN]=GPU 算力烤机与显存检测，带 CPU 复核校验
+Exec=gpustress-gui
+Icon=gpustress
+Terminal=false
+Categories=System;Monitor;Utility;
+Keywords=GPU;CUDA;stress;burn-in;benchmark;显卡;烤机;压测;
+StartupNotify=false
