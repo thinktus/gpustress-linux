@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gpustress 构建脚本（Linux / WSL）
+# gpustress-x 构建脚本（Linux / WSL）
 #
 # 和 build.bat 同一套算法：每个架构编一份 cubin，打包成 C++ 数组，宿主程序是
 # 纯 C++、不链 CUDA 运行时。运行时按卡的计算能力挑对应那份 cubin，所以一个
@@ -64,9 +64,9 @@ nvcc -ptx -arch=compute_"$TOPAR" -Wno-deprecated-gpu-targets -allow-unsupported-
 python3 gen_header.py
 
 echo "[*] 编译宿主程序..."
-g++ -O2 -std=c++17 gpustress.cpp gfx3d.cpp kernels_data.cpp -o gpustress -ldl -lpthread
+g++ -O2 -std=c++17 gpustress.cpp gfx3d.cpp kernels_data.cpp -o gpustress-x -ldl -lpthread
 
 echo
-echo "[ok] 生成 ./gpustress"
-echo "    先跑自检：./gpustress --selftest"
+echo "[ok] 生成 ./gpustress-x"
+echo "    先跑自检：./gpustress-x --selftest"
 echo "    内嵌的 cubin 在 cubins/ 里，每个架构一份"

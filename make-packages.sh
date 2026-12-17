@@ -6,20 +6,20 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "$HERE"
 
 VERSION=2.0.0
-PKG=gpustress
+PKG=gpustress-x
 ARCH=amd64
-BIN="$HERE/gpustress"
-GUI="$HERE/gui/gpustress-gui"
+BIN="$HERE/gpustress-x"
+GUI="$HERE/gui/gpustress-x-gui"
 HTML="$HERE/gui/gui.html"
-ICON="$HERE/gui/gpustress.png"
-DESK="$HERE/gui/gpustress-gui.desktop"
+ICON="$HERE/gui/gpustress-x.png"
+DESK="$HERE/gui/gpustress-x-gui.desktop"
 for f in "$BIN" "$GUI" "$HTML" "$ICON" "$DESK"; do
     [ -e "$f" ] || { echo "[x] 缺少 $f"; exit 2; }
 done
-[ -x "$BIN" ] || { echo "[x] 先构建 gpustress"; exit 2; }
+[ -x "$BIN" ] || { echo "[x] 先构建 gpustress-x"; exit 2; }
 mkdir -p packages
 # 用一次性临时目录暂存，不在 packages/ 里留 stage
-STAGE="${TMPDIR:-/tmp}/gpustress-pkgstage-$$"
+STAGE="${TMPDIR:-/tmp}/gpustress-x-pkgstage-$$"
 mkdir -p "$STAGE"
 
 # ---------------------------------------------------------------- 文档
@@ -27,15 +27,15 @@ mkdir -p "$STAGE/doc"
 cp "$HERE/src/README.md" "$STAGE/doc/README.md"
 cp "$HERE/README.md" "$STAGE/doc/README-LINUX.md"
 
-cat > "$STAGE/doc/gpustress.1" <<'EOF'
-.TH GPUSTRESS 1 "2026-12-16" "gpustress 2.0.0" "User Commands"
+cat > "$STAGE/doc/gpustress-x.1" <<'EOF'
+.TH GPUSTRESS-X 1 "2026-12-16" "gpustress-x 2.0.0" "User Commands"
 .SH NAME
-gpustress \- GPU compute stress test with CPU verification
+gpustress-x \- GPU compute stress test with CPU verification
 .SH SYNOPSIS
-.B gpustress
+.B gpustress-x
 [\fIOPTIONS\fR]
 .SH DESCRIPTION
-.B gpustress
+.B gpustress-x
 burns the GPU with FP32/FP64/INT64 plus narrow formats (FP16, BF16, TF32,
 FP8, INT8, INT4) and memory bandwidth loads. Every result is recomputed on the
 CPU and compared, so "pressed the card without checking" is never reported as
@@ -100,26 +100,26 @@ Verification found errors.
 Environment or argument problem.
 .SH NOTES
 The 3D graphics mode (\fB--mode gfx\fR) and the Direct3D companion load in
-\fBstress\fR require Direct3D 11 and are Windows only; on Linux gpustress runs
+\fBstress\fR require Direct3D 11 and are Windows only; on Linux gpustress-x runs
 all CUDA loads and reports the 3D companion as off.
 .SH SEE ALSO
-.BR gpustress-gui (1),
-.I /usr/share/doc/gpustress/README-LINUX.md
+.BR gpustress-x-gui (1),
+.I /usr/share/doc/gpustress-x/README-LINUX.md
 and
-.I /usr/share/doc/gpustress/README.md
+.I /usr/share/doc/gpustress-x/README.md
 for the full manual.
 EOF
-gzip -9 -n -c "$STAGE/doc/gpustress.1" > "$STAGE/doc/gpustress.1.gz"
+gzip -9 -n -c "$STAGE/doc/gpustress-x.1" > "$STAGE/doc/gpustress-x.1.gz"
 
-cat > "$STAGE/doc/gpustress-gui.1" <<'EOF'
-.TH GPUSTRESS-GUI 1 "2026-12-16" "gpustress 2.0.0" "User Commands"
+cat > "$STAGE/doc/gpustress-x-gui.1" <<'EOF'
+.TH GPUSTRESS-X-GUI 1 "2026-12-16" "gpustress-x 2.0.0" "User Commands"
 .SH NAME
-gpustress-gui \- desktop front end for gpustress
+gpustress-x-gui \- desktop front end for gpustress-x
 .SH SYNOPSIS
-.B gpustress-gui
+.B gpustress-x-gui
 [\fI--port N\fR] [\fI--no-browser\fR] [\fI--browser MODE\fR]
 .SH DESCRIPTION
-.B gpustress-gui
+.B gpustress-x-gui
 starts a small local web server on 127.0.0.1 (Python 3 standard library only)
 and opens the page in a chromeless Firefox application window. The window has
 the same controls as the Windows GUI: test mode, duration, VRAM percent,
@@ -128,7 +128,7 @@ from the stress process output, history chart, coloured log, verdict card and
 CSV/JSON report downloads.
 .PP
 The page only drives the
-.B gpustress
+.B gpustress-x
 binary (preflight, then the same command line a user would type), so the GUI,
 the CLI and the reports always agree.
 .SH OPTIONS
@@ -146,54 +146,54 @@ Do not open a window; print the URL instead.
 \fB--no-browser\fR).
 .SH ENVIRONMENT
 .TP
-.B GPUSTRESS_BIN
-Path to the \fBgpustress\fR executable.
+.B GPUX_BIN
+Path to the \fBgpustress-x\fR executable.
 .TP
-.B GPUSTRESS_REPORTS
-Directory for generated reports (default: ~/gpustress-reports).
+.B GPUX_REPORTS
+Directory for generated reports (default: ~/gpustress-x-reports).
 .SH FILES
 .TP
-.I /usr/share/gpustress/gui.html
+.I /usr/share/gpustress-x/gui.html
 The interface page served to the browser.
 .SH SEE ALSO
-.BR gpustress (1),
-.I /usr/share/doc/gpustress/README-LINUX.md
+.BR gpustress-x (1),
+.I /usr/share/doc/gpustress-x/README-LINUX.md
 EOF
-gzip -9 -n -c "$STAGE/doc/gpustress-gui.1" > "$STAGE/doc/gpustress-gui.1.gz"
+gzip -9 -n -c "$STAGE/doc/gpustress-x-gui.1" > "$STAGE/doc/gpustress-x-gui.1.gz"
 
 cat > "$STAGE/doc/copyright" <<'EOF'
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: gpustress
-Source: local project gpustress
+Upstream-Name: gpustress-x
+Source: local project gpustress-x
 
 Files: *
-Copyright: gpustress authors
+Copyright: gpustress-x authors
 License: distributed as-is by the upstream project
- The gpustress source carries no separate license file. This package is a
+ The gpustress-x source carries no separate license file. This package is a
  repackaging of that source for Linux (prebuilt binary, GUI launcher and
  sources) and adds no restrictions of its own.
 EOF
 
 cat > "$STAGE/doc/changelog" <<'EOF'
-gpustress (2.0.0) unstable; urgency=low
+gpustress-x (2.0.0) unstable; urgency=low
 
-  * Linux build of gpustress 2.0.0 (CLI plus graphical front end)
-  * gpustress-gui: local web app window with live monitor, throughput bars,
+  * Linux build of gpustress-x 2.0.0 (CLI plus graphical front end)
+  * gpustress-x-gui: local web app window with live monitor, throughput bars,
     chart, coloured log, temperature guard and report downloads
   * Driver API only, embedded cubins sm_50 ~ sm_121, no CUDA runtime dependency
 
- -- gpustress packager <noreply@localhost>  Wed, 16 Dec 2026 23:30:00 +0800
+ -- gpustress-x packager <noreply@localhost>  Wed, 16 Dec 2026 23:30:00 +0800
 EOF
 gzip -9 -n -c "$STAGE/doc/changelog" > "$STAGE/doc/changelog.gz"
 
 # ---------------------------------------------------------------- tar.gz
 TARTOP="$STAGE/tar/${PKG}-${VERSION}-linux-x86_64"
 mkdir -p "$TARTOP/src/cubins" "$TARTOP/gui"
-cp "$BIN" "$TARTOP/gpustress"
-cp "$GUI" "$TARTOP/gui/gpustress-gui"
+cp "$BIN" "$TARTOP/gpustress-x"
+cp "$GUI" "$TARTOP/gui/gpustress-x-gui"
 cp "$HTML" "$TARTOP/gui/gui.html"
-cp "$ICON" "$TARTOP/gui/gpustress.png"
-cp "$DESK" "$TARTOP/gui/gpustress-gui.desktop"
+cp "$ICON" "$TARTOP/gui/gpustress-x.png"
+cp "$DESK" "$TARTOP/gui/gpustress-x-gui.desktop"
 cp "$STAGE/doc/README.md" "$STAGE/doc/README-LINUX.md" "$TARTOP/"
 cp "$HERE/src/build.sh" "$HERE/src/gen_header.py" "$HERE/src/gpustress.cpp" \
    "$HERE/src/kernels.cu" "$HERE/src/lowp.h" "$HERE/src/cuda_drv.h" \
@@ -201,32 +201,32 @@ cp "$HERE/src/build.sh" "$HERE/src/gen_header.py" "$HERE/src/gpustress.cpp" \
    "$HERE/src/gfx3d.h" "$HERE/src/gpustress.rc" "$HERE/src/gpustress.ico" "$HERE/src/README.md" "$TARTOP/src/"
 chmod +x "$TARTOP/src/build.sh" "$TARTOP/src/gen_header.py"
 cp "$HERE/src/cubins/"*.cubin "$HERE/src/cubins/"*.ptx "$TARTOP/src/cubins/"
-chmod +x "$TARTOP/gui/gpustress-gui"
+chmod +x "$TARTOP/gui/gpustress-x-gui"
 
-cat > "$TARTOP/gpustress-gui" <<'WRAP'
+cat > "$TARTOP/gpustress-x-gui" <<'WRAP'
 #!/bin/sh
 HERE="$(cd "$(dirname "$0")" && pwd)"
-exec "$HERE/gui/gpustress-gui" "$@"
+exec "$HERE/gui/gpustress-x-gui" "$@"
 WRAP
-chmod +x "$TARTOP/gpustress-gui"
+chmod +x "$TARTOP/gpustress-x-gui"
 
 cat > "$TARTOP/install.sh" <<'EOF'
 #!/bin/sh
-# 安装 gpustress（CLI + GUI）到 /usr/local（可用 PREFIX=... 覆盖）
+# 安装 gpustress-x（CLI + GUI）到 /usr/local（可用 PREFIX=... 覆盖）
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PREFIX="${PREFIX:-/usr/local}"
-install -d "$PREFIX/bin" "$PREFIX/share/gpustress" \
+install -d "$PREFIX/bin" "$PREFIX/share/gpustress-x" \
            "$PREFIX/share/applications" \
            "$PREFIX/share/icons/hicolor/256x256/apps"
-install -m 755 "$HERE/gpustress" "$PREFIX/bin/gpustress"
-install -m 755 "$HERE/gui/gpustress-gui" "$PREFIX/bin/gpustress-gui"
-install -m 644 "$HERE/gui/gui.html" "$PREFIX/share/gpustress/gui.html"
-install -m 644 "$HERE/gui/gpustress.png" "$PREFIX/share/icons/hicolor/256x256/apps/gpustress.png"
-install -m 644 "$HERE/gui/gpustress-gui.desktop" "$PREFIX/share/applications/gpustress-gui.desktop"
+install -m 755 "$HERE/gpustress-x" "$PREFIX/bin/gpustress-x"
+install -m 755 "$HERE/gui/gpustress-x-gui" "$PREFIX/bin/gpustress-x-gui"
+install -m 644 "$HERE/gui/gui.html" "$PREFIX/share/gpustress-x/gui.html"
+install -m 644 "$HERE/gui/gpustress-x.png" "$PREFIX/share/icons/hicolor/256x256/apps/gpustress-x.png"
+install -m 644 "$HERE/gui/gpustress-x-gui.desktop" "$PREFIX/share/applications/gpustress-x-gui.desktop"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$PREFIX/share/applications" >/dev/null 2>&1 || true
-echo "installed: $PREFIX/bin/gpustress, $PREFIX/bin/gpustress-gui"
-echo "run: gpustress-gui   (or gpustress --help)"
+echo "installed: $PREFIX/bin/gpustress-x, $PREFIX/bin/gpustress-x-gui"
+echo "run: gpustress-x-gui   (or gpustress-x --help)"
 EOF
 chmod +x "$TARTOP/install.sh"
 
@@ -240,10 +240,10 @@ cat > "$TARTOP/BUILD-LINUX.md" <<'EOF'
 cd src
 ./build.sh        # 自动在 /usr/local/cuda*/bin 里找 nvcc，也可先 export PATH=/usr/local/cuda/bin:$PATH
 cd ..
-./gpustress --preflight
-./gpustress --selftest
-./gpustress -t 60 -m 80 --csv r.csv --json r.json
-./gpustress-gui   # 图形界面（需要 Firefox 或任意浏览器；--no-browser 只打印地址）
+./gpustress-x --preflight
+./gpustress-x --selftest
+./gpustress-x -t 60 -m 80 --csv r.csv --json r.json
+./gpustress-x-gui   # 图形界面（需要 Firefox 或任意浏览器；--no-browser 只打印地址）
 ```
 
 - 二进制内置每个架构一份 cubin（sm_50 ~ sm_121，另有 compute_121 PTX 兜底），
@@ -251,8 +251,8 @@ cd ..
   （sm_50/52/60/61/70 及 sm_101）cubin，构建时保留，新工具链支持的架构会重新生成。
 - 3D 图形模式（`--mode gfx`）与 `stress` 的 Direct3D 伴随负载仅 Windows 可用；
   Linux 版会自动跳过并在日志里说明。
-- GUI 由 `gui/gpustress-gui`（Python 3 标准库本地服务）+ `gui/gui.html` 组成，
-  菜单入口是 `gui/gpustress-gui.desktop`，图标 `gui/gpustress.png`。
+- GUI 由 `gui/gpustress-x-gui`（Python 3 标准库本地服务）+ `gui/gui.html` 组成，
+  菜单入口是 `gui/gpustress-x-gui.desktop`，图标 `gui/gpustress-x.png`。
 - 退出码：0 通过 / 1 校验发现错误 / 2 环境或参数问题。
 EOF
 
@@ -261,20 +261,20 @@ tar -C "$STAGE/tar" --owner=0 --group=0 -czf "$HERE/packages/${PKG}-${VERSION}-l
 # ---------------------------------------------------------------- deb
 DEBROOT="$STAGE/deb"
 mkdir -p "$DEBROOT/DEBIAN" "$DEBROOT/usr/bin" "$DEBROOT/usr/share/doc/$PKG" \
-         "$DEBROOT/usr/share/man/man1" "$DEBROOT/usr/share/gpustress" \
+         "$DEBROOT/usr/share/man/man1" "$DEBROOT/usr/share/gpustress-x" \
          "$DEBROOT/usr/share/applications" \
          "$DEBROOT/usr/share/icons/hicolor/256x256/apps"
-install -m 755 "$BIN" "$DEBROOT/usr/bin/gpustress"
-install -m 755 "$GUI" "$DEBROOT/usr/bin/gpustress-gui"
-install -m 644 "$HTML" "$DEBROOT/usr/share/gpustress/gui.html"
-install -m 644 "$ICON" "$DEBROOT/usr/share/icons/hicolor/256x256/apps/gpustress.png"
-install -m 644 "$DESK" "$DEBROOT/usr/share/applications/gpustress-gui.desktop"
+install -m 755 "$BIN" "$DEBROOT/usr/bin/gpustress-x"
+install -m 755 "$GUI" "$DEBROOT/usr/bin/gpustress-x-gui"
+install -m 644 "$HTML" "$DEBROOT/usr/share/gpustress-x/gui.html"
+install -m 644 "$ICON" "$DEBROOT/usr/share/icons/hicolor/256x256/apps/gpustress-x.png"
+install -m 644 "$DESK" "$DEBROOT/usr/share/applications/gpustress-x-gui.desktop"
 install -m 644 "$STAGE/doc/README.md" "$DEBROOT/usr/share/doc/$PKG/README.md"
 install -m 644 "$STAGE/doc/README-LINUX.md" "$DEBROOT/usr/share/doc/$PKG/README-LINUX.md"
 install -m 644 "$STAGE/doc/copyright" "$DEBROOT/usr/share/doc/$PKG/copyright"
 install -m 644 "$STAGE/doc/changelog.gz" "$DEBROOT/usr/share/doc/$PKG/changelog.Debian.gz"
-install -m 644 "$STAGE/doc/gpustress.1.gz" "$DEBROOT/usr/share/man/man1/gpustress.1.gz"
-install -m 644 "$STAGE/doc/gpustress-gui.1.gz" "$DEBROOT/usr/share/man/man1/gpustress-gui.1.gz"
+install -m 644 "$STAGE/doc/gpustress-x.1.gz" "$DEBROOT/usr/share/man/man1/gpustress-x.1.gz"
+install -m 644 "$STAGE/doc/gpustress-x-gui.1.gz" "$DEBROOT/usr/share/man/man1/gpustress-x-gui.1.gz"
 
 INSTALLED_KB="$(du -sk "$DEBROOT/usr" | cut -f1)"
 cat > "$DEBROOT/DEBIAN/control" <<EOF
@@ -288,15 +288,15 @@ Recommends: firefox | firefox-esr | chromium | google-chrome-stable, nvidia-driv
 Suggests: nvidia-utils-580 | nvidia-utils-570 | nvidia-utils-550
 Installed-Size: $INSTALLED_KB
 Maintainer: thinktus <77876826+thinktus@users.noreply.github.com>
-Homepage: https://github.com/thinktus/gpustress-linux
+Homepage: https://github.com/thinktus/gpustress-x
 Description: GPU compute stress test with CPU verification
- gpustress burns the GPU with FP32/FP64/INT64 and narrow-format loads
+ gpustress-x burns the GPU with FP32/FP64/INT64 and narrow-format loads
  (FP16, BF16, TF32, FP8, INT8, INT4) plus memory bandwidth, and verifies
  every result against a CPU reference. It uses the NVIDIA driver API only,
  carries its own per-architecture cubins (sm_50 through sm_121), and needs
  no CUDA runtime or Toolkit on the target machine.
  .
- The package ships the Linux console tool and gpustress-gui, a desktop
+ The package ships the Linux console tool and gpustress-x-gui, a desktop
  front end (local web app opened in a chromeless Firefox window) with live
  telemetry, throughput meters, history chart, coloured log, temperature
  guard and CSV/JSON report downloads. The Direct3D 11 graphics mode of the
@@ -308,10 +308,10 @@ cat > "$DEBROOT/DEBIAN/postinst" <<'EOF'
 set -e
 if [ "$1" = "configure" ]; then
     if ! ldconfig -p 2>/dev/null | grep -q 'libcuda\.so\.1'; then
-        echo "gpustress: note - libcuda.so.1 not found now; an NVIDIA driver is required at run time." >&2
+        echo "gpustress-x: note - libcuda.so.1 not found now; an NVIDIA driver is required at run time." >&2
     fi
     if ! ldconfig -p 2>/dev/null | grep -q 'libnvidia-ml\.so\.1'; then
-        echo "gpustress: note - libnvidia-ml.so.1 not found now; temperature/power readings need the NVIDIA driver." >&2
+        echo "gpustress-x: note - libnvidia-ml.so.1 not found now; temperature/power readings need the NVIDIA driver." >&2
     fi
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database /usr/share/applications >/dev/null 2>&1 || true

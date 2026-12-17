@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""gpustress-gui - desktop front end for the gpustress CLI (Linux).
+"""gpustress-x-gui - desktop front end for the gpustress-x CLI (Linux).
 
 Why a local web app instead of a GTK/Qt binary: the tool must stay usable on
 any x86-64 desktop without dragging in a GUI toolkit stack.  Python 3 (stdlib
 only) serves one page on 127.0.0.1 and opens it in a chromeless browser app
 window (Firefox first by default, other browsers and xdg-open as fallbacks);
 everything else - driver access, verification, reports - is still done
-by the gpustress binary itself, so the GUI can never disagree with the CLI.
+by the gpustress-x binary itself, so the GUI can never disagree with the CLI.
 
 The server never writes to the device: it spawns the same command line a user
 would type (after a --preflight), tails its output, parses the progress lines
@@ -29,7 +29,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-APP = "gpustress"
+APP = "gpustress-x"
 VERSION = "2.0.0"
 ALL_LOADS = ["fp32", "fp64", "int64", "fp16", "bf16", "tf32", "fp8", "int8", "int4"]
 MODES = ("stress", "memtest", "fill", "bench")
@@ -38,34 +38,34 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def find_binary():
-    env = os.environ.get("GPUSTRESS_BIN")
+    env = os.environ.get("GPUX_BIN")
     if env and os.access(env, os.X_OK):
         return env
-    for local in (os.path.join(HERE, "gpustress"),
-                  os.path.join(os.path.dirname(HERE), "gpustress")):
+    for local in (os.path.join(HERE, "gpustress-x"),
+                  os.path.join(os.path.dirname(HERE), "gpustress-x")):
         if os.access(local, os.X_OK):
             return local
-    p = shutil.which("gpustress")
+    p = shutil.which("gpustress-x")
     if p:
         return p
-    sys.exit("gpustress-gui: gpustress binary not found (set GPUSTRESS_BIN)")
+    sys.exit("gpustress-x-gui: gpustress-x binary not found (set GPUX_BIN)")
 
 
 def find_html():
-    env = os.environ.get("GPUSTRESS_GUI_HTML")
+    env = os.environ.get("GPUX_GUI_HTML")
     cands = [env] if env else []
     cands += [os.path.join(HERE, "gui.html"),
-              os.path.join(os.path.dirname(HERE), "share", "gpustress", "gui.html"),
-              "/usr/share/gpustress/gui.html"]
+              os.path.join(os.path.dirname(HERE), "share", "gpustress-x", "gui.html"),
+              "/usr/share/gpustress-x/gui.html"]
     for c in cands:
         if c and os.path.isfile(c):
             return c
-    sys.exit("gpustress-gui: gui.html not found (set GPUSTRESS_GUI_HTML)")
+    sys.exit("gpustress-x-gui: gui.html not found (set GPUX_GUI_HTML)")
 
 
 def reports_dir():
-    d = os.environ.get("GPUSTRESS_REPORTS") or os.path.join(
-        os.path.expanduser("~"), "gpustress-reports")
+    d = os.environ.get("GPUX_REPORTS") or os.path.join(
+        os.path.expanduser("~"), "gpustress-x-reports")
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -479,7 +479,7 @@ class App:
         return True, ""
 
     def _worker(self, mode, seconds, mem, gpu, tlim, loads):
-        self.log(f"前置自检中…（gpustress --preflight）", "cmd")
+        self.log(f"前置自检中…（gpustress-x --preflight）", "cmd")
         try:
             pf = subprocess.run([self.bin, "--preflight"], capture_output=True,
                                 text=True, timeout=20)
@@ -525,7 +525,7 @@ class App:
                                     stderr=subprocess.STDOUT, bufsize=1,
                                     start_new_session=True)
         except Exception as e:
-            self.log(f"无法启动 gpustress: {e}", "err")
+            self.log(f"无法启动 gpustress-x: {e}", "err")
             with self.lock:
                 self.run["state"] = "fail"
                 self.run["error"] = str(e)
@@ -561,7 +561,7 @@ class App:
                                       "elapsed_s": round(ended - self.run["started_at"], 1)}
             return
 
-        self.log(f"gpustress 退出码 {rc}", "ok" if rc == 0 else "err")
+        self.log(f"gpustress-x 退出码 {rc}", "ok" if rc == 0 else "err")
         res = self._result_from_json(json_path, mode, seconds)
         if res is None:
             res = {"verdict": "FAIL" if rc != 0 else "PASS", "mode": mode,
@@ -642,7 +642,7 @@ class App:
 
 # ------------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
-    server_version = "gpustress-gui/" + VERSION
+    server_version = "gpustress-x-gui/" + VERSION
 
     def log_message(self, fmt, *args):
         pass
@@ -884,7 +884,7 @@ def open_window(url, browser):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="gpustress GUI (local web app)")
+    ap = argparse.ArgumentParser(description="gpustress-x GUI (local web app)")
     ap.add_argument("--port", type=int, default=0, help="listen port (default: random free)")
     ap.add_argument("--no-browser", action="store_true", help="do not open a window")
     ap.add_argument("--browser", choices=["firefox", "auto", "default", "none"],
@@ -902,7 +902,7 @@ def main():
     srv.app = app_obj
     srv.daemon_threads = True
     url = f"http://127.0.0.1:{port}/"
-    print(f"gpustress-gui {VERSION}  ->  {url}", flush=True)
+    print(f"gpustress-x-gui {VERSION}  ->  {url}", flush=True)
     print(f"  binary : {binary}", flush=True)
     print(f"  reports: {app_obj.reports}", flush=True)
     if not app_obj.gpus:

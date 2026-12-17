@@ -1815,7 +1815,7 @@ static void print_results(const std::vector<GpuResult> &rs, const Opt &o)
     if (!o.json.empty()) {
         FILE *f = fopen(o.json.c_str(), "w");
         if (f) {
-            fprintf(f, "{\n  \"tool\": \"gpustress\",\n  \"gpus\": [\n");
+            fprintf(f, "{\n  \"tool\": \"gpustress-x\",\n  \"gpus\": [\n");
             for (size_t k = 0; k < rs.size(); ++k) {
                 const auto &r = rs[k];
                 fprintf(f, "    {\n");
@@ -1887,10 +1887,10 @@ static void print_results(const std::vector<GpuResult> &rs, const Opt &o)
 static void usage()
 {
     printf(
-        "gpustress - GPU compute stress test\n"
+        "gpustress-x - GPU compute stress test\n"
         "  FP32/FP64 FMA + INT64 + FP16/BF16/TF32/FP8/INT8/INT4 + memory bandwidth,\n"
         "  every result recomputed on the CPU and checked.\n\n"
-        "usage: gpustress [options]         (add --cli when you run the GUI build)\n\n"
+        "usage: gpustress-x [options]         (add --cli when you run the GUI build)\n\n"
         "  --cli               run as the console tool instead of opening the window\n"
         "  -l, --list          list GPUs with temperature/power, then exit\n"
         "      --preflight     check driver / NVML / kernel images, then exit\n"
@@ -1937,7 +1937,7 @@ static void list_gpus()
         printf("(no NVIDIA GPU, or the driver is not working)\n");
         exit(2);
     }
-    printf("gpustress - %d NVIDIA GPU(s)\n", n);
+    printf("gpustress-x - %d NVIDIA GPU(s)\n", n);
     int drv = 0;
     if (cudaDriverGetVersion(&drv) == cudaSuccess)
         printf("driver supports CUDA %d.%d\n", drv / 1000, (drv % 1000) / 10);
@@ -2192,7 +2192,7 @@ int gpustress_cli_main(int argc, char **argv)
     /* Resolve the driver entry points before anything touches CUDA. There is no
      * runtime to do this for us -- that is the whole point of the change. */
     if (!drv::init()) {
-        printf("gpustress: %s\n", drv::api().why);
+        printf("gpustress-x: %s\n", drv::api().why);
         if (g_nvml.Shutdown) g_nvml.Shutdown();
         return 2;
     }
@@ -2223,7 +2223,7 @@ int gpustress_cli_main(int argc, char **argv)
 
     {
         int drv = 0; cudaDriverGetVersion(&drv);
-        say("gpustress - CUDA driver %d.%d (driver API, no runtime linked)\n",
+        say("gpustress-x - CUDA driver %d.%d (driver API, no runtime linked)\n",
             drv / 1000, (drv % 1000) / 10);
         if (o.selftest)
             say("self test: 3 seconds\n");

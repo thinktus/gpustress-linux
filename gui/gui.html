@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>gpustress · GPU 算力压测</title>
+<title>gpustress-x · GPU 算力压测</title>
 <style>
 :root{
   --r:14px; --r2:10px;
@@ -282,14 +282,14 @@ input[type=range]{accent-color:var(--accent); height:4px}
 <div id="app">
   <header class="top">
     <div class="brand">
-      <div class="logo" title="gpustress">
+      <div class="logo" title="gpustress-x">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <rect x="7" y="7" width="10" height="10" rx="2"/><rect x="9.6" y="9.6" width="4.8" height="4.8" rx="1" fill="currentColor" stroke="none"/>
           <path d="M9 3v3M12 3v3M15 3v3M9 18v3M12 18v3M15 18v3M3 9h3M3 12h3M3 15h3M18 9h3M18 12h3M18 15h3"/>
         </svg>
       </div>
       <div>
-        <div class="name">gpustress</div>
+        <div class="name">gpustress-x</div>
         <div class="sub">GPU 算力压测 · CPU 复核校验</div>
       </div>
     </div>
@@ -421,7 +421,7 @@ const THEMES = [
   {id:"graphite", name:"石墨", a:"#18191c", b:"#a1a1aa"},
   {id:"mist", name:"晨雾", a:"#eef2f8", b:"#2563eb"},
 ];
-const STORE_KEY = "gpustress-gui-v1";
+const STORE_KEY = "gpustress-x-gui-v1";
 
 const DEF = {mode:"stress", durMin:1, mem:80, tempLim:85, loads:[...ALL_LOADS],
              gpu:null, theme:"midnight"};
@@ -1071,7 +1071,7 @@ $("#btnStart").addEventListener("click", async ()=>{
     const res = await fetch("/api/start", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
     const j = await res.json();
     if(!j.ok){ err.textContent = j.error || "启动失败"; }
-  }catch(e){ err.textContent = "无法连接 gpustress-gui 服务"; }
+  }catch(e){ err.textContent = "无法连接 gpustress-x-gui 服务"; }
   poll();
 });
 $("#btnStop").addEventListener("click", async ()=>{
@@ -1080,7 +1080,7 @@ $("#btnStop").addEventListener("click", async ()=>{
     const res = await fetch("/api/stop", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"});
     const j = await res.json();
     if(!j.ok) err.textContent = j.error || "停止失败";
-  }catch(e){ err.textContent = "无法连接 gpustress-gui 服务"; }
+  }catch(e){ err.textContent = "无法连接 gpustress-x-gui 服务"; }
   poll();
 });
 
@@ -1121,14 +1121,14 @@ function setupPreview(kind){
     temp:61, power_w:58, power_limit_w:55, util:97, clock_sm:2580, clock_mem:8000,
     mem_used_mb:6700, mem_total_mb:8188, fan:null, thr_thermal:false, thr_power:true};
   const logs = [
-    {n:1, ts:"23:20:01", kind:"cmd", text:"前置自检中…（gpustress --preflight）"},
+    {n:1, ts:"23:20:01", kind:"cmd", text:"前置自检中…（gpustress-x --preflight）"},
     {n:2, ts:"23:20:01", kind:"ok", text:"OK   driver-api  libcuda.so, driver 13.0"},
     {n:3, ts:"23:20:01", kind:"ok", text:"OK   nvml        libnvidia-ml.so, sensors available"},
     {n:4, ts:"23:20:01", kind:"ok", text:"OK   device 0    NVIDIA GeForce RTX 4060 Laptop GPU  sm_89  24 SM  7781 MB"},
     {n:5, ts:"23:20:01", kind:"ok", text:"OK   image 0     sm_89 cubin embedded (native code)"},
     {n:6, ts:"23:20:01", kind:"ok", text:"preflight: all clear"},
-    {n:7, ts:"23:20:01", kind:"cmd", text:"/usr/bin/gpustress --mode stress -t 60 -m 80 --csv /home/pc/gpustress-reports/report-20261216-232001.csv --json /home/pc/gpustress-reports/report-20261216-232001.json"},
-    {n:8, ts:"23:20:02", kind:"info", text:"gpustress - CUDA driver 13.0 (driver API, no runtime linked)"},
+    {n:7, ts:"23:20:01", kind:"cmd", text:"/usr/bin/gpustress-x --mode stress -t 60 -m 80 --csv /home/pc/gpustress-x-reports/report-20261216-232001.csv --json /home/pc/gpustress-x-reports/report-20261216-232001.json"},
+    {n:8, ts:"23:20:02", kind:"info", text:"gpustress-x - CUDA driver 13.0 (driver API, no runtime linked)"},
     {n:9, ts:"23:20:02", kind:"info", text:"stress: 60 seconds; VRAM 80%; 1 GPU(s)"},
     {n:10, ts:"23:20:02", kind:"warn", text:"  [0] 3D companion off: the 3D mode needs Direct3D 11, which only exists on Windows"},
     {n:11, ts:"23:20:03", kind:"info", text:"[  1s][0]  59 C    56 W  2580 MHz  f32 11.84 TFLOPS  int 2736.0 GIOPS  err 0"},
@@ -1167,7 +1167,7 @@ function setupPreview(kind){
   cfg.gpu = 0; renderLogs(); renderAll();
 }
 /* small scriptable handle (used by the packaging smoke test and for console tinkering) */
-window.__gpustress = {
+window.__gpustressX = {
   state: ()=>S.st, config: ()=>cfg, renderModes, renderDurs, renderLoads, renderAll, saveCfg,
 };
 const _q = new URLSearchParams(location.search);
