@@ -286,8 +286,8 @@ Depends: python3 (>= 3.8), libc6 (>= 2.34), libstdc++6 (>= 12), libgcc-s1 (>= 3.
 Recommends: firefox | firefox-esr | chromium | google-chrome-stable, nvidia-driver-580 | nvidia-driver | nvidia-driver-570 | nvidia-driver-550
 Suggests: nvidia-utils-580 | nvidia-utils-570 | nvidia-utils-550
 Installed-Size: $INSTALLED_KB
-Maintainer: gpustress packager <noreply@localhost>
-Homepage: https://www.workbuddy.ai/
+Maintainer: thinktus <77876826+thinktus@users.noreply.github.com>
+Homepage: https://github.com/thinktus/gpustress-linux
 Description: GPU compute stress test with CPU verification
  gpustress burns the GPU with FP32/FP64/INT64 and narrow-format loads
  (FP16, BF16, TF32, FP8, INT8, INT4) plus memory bandwidth, and verifies

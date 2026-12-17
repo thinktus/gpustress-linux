@@ -4,7 +4,7 @@ GPU 算力压测工具（Linux 版），和 Windows 版同一套内核与校验�
 
 - 校验为本：FP32 / FP64 / INT64 / FP16 / BF16 / TF32 / FP8 / INT8 / INT4 九类负载逐项 CPU 复核，算错一位即 FAIL。
 - 目标机只需要 NVIDIA 驱动（`libcuda.so` / `libnvidia-ml.so`），**不需要装 CUDA Toolkit**。
-- 二进制内置 sm_50 ~ sm_121 共 16 份架构镜像（含 compute_121 PTX 兜底），一张卡一份，老驱动不认新代码。
+- 二进制内置 16 份 cubin 架构镜像（sm_50 ~ sm_121）+ compute_121 PTX 兜底，一张卡一份，老驱动不认新代码。
 - 完整文档（原理、数值含义、实测数据、已知限制）见 Windows 原版 README（仓库中为 `src/README.md`，发行包里叫 `README.md`），两者共用同一套 CLI 与输出。
 
 ![图形界面](screenshots/gui-running.png)
@@ -96,7 +96,7 @@ cd src
 
 - 构建产物 `src/gpustress` 可执行文件依赖 `src/gpustress.cpp`、`gfx3d.cpp`（Linux 下为空实现）、`kernels_data.cpp`（由 `gen_header.py` 从 `cubins/` 生成）。
 - 本包用 CUDA 13.0 编译：新编了 sm_75/80/86/89/90/100/103/110/120/121 与 compute_121.ptx；
-  CUDA 13 已不再支持的旧架构（sm_50/52/60/61/70、sm_101）沿用预置 cubin，所以 `cubins/` 里一共 16 份镜像。
+  CUDA 13 已不再支持的旧架构（sm_50/52/60/61/70、sm_101）沿用预置 cubin，所以 `cubins/` 里一共 16 份 cubin 加 PTX。
 - GUI 是纯脚本（`gui/gpustress-gui` + `gui/gui.html`），改完刷新窗口即可，无需重新编译。
 
 ## 目录说明

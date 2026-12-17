@@ -450,13 +450,13 @@ class App:
                 tlim = int(cfg.get("temp_limit", 0) or 0)
             except ValueError:
                 return False, "参数不是整数"
-            if seconds < 0 or seconds > 604800:
+            if seconds < 1 or seconds > 604800:
                 return False, "时长必须在 1 秒到 7 天之间"
             if mem < 5 or mem > 98:
                 return False, "显存占用必须在 5% 到 98% 之间"
             if tlim and not (40 <= tlim <= 110):
                 return False, "温度阈值必须在 40 到 110 度之间"
-            if gpu >= len(self.gpus):
+            if gpu < -1 or gpu >= len(self.gpus):
                 return False, "GPU 编号不存在"
             raw_loads = cfg.get("loads")
             if isinstance(raw_loads, str):
@@ -710,6 +710,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         app = self.server.app
+        # Reject cross-origin "simple" POSTs: a JSON body forces a CORS
+        # preflight for other origins, and the Origin must be local too.
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        origin = self.headers.get("Origin")
+        if ctype != "application/json" or (
+                origin and urlparse(origin).hostname not in ("127.0.0.1", "localhost", "::1")):
+            self._json({"ok": False, "error": "forbidden"}, 403)
+            return
         u = urlparse(self.path)
         n = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(n) if n > 0 else b""
