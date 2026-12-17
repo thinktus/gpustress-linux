@@ -33,7 +33,7 @@ cd gpustress-2.0.0-linux-x86_64
 ## 图形界面（`gpustress-gui`）
 
 ```bash
-gpustress-gui                  # 打开独立窗口（Firefox 应用模式：无地址栏/标签栏）
+gpustress-gui                  # 打开独立窗口（优先默认浏览器应用模式：无地址栏/标签栏）
 gpustress-gui --no-browser     # 只起本地服务，把地址打印出来
 gpustress-gui --port 8765      # 固定端口
 gpustress-gui --browser default   # 用系统默认浏览器普通标签页打开
@@ -62,8 +62,12 @@ gpustress-gui --browser default   # 用系统默认浏览器普通标签页打�
 - 配置（模式/时长/显存/阈值/负载开关/主题/显卡）记在浏览器 `localStorage`，下次打开沿用。
 - 多卡批量：`-m` 按每张卡各自空闲显存计算，报告里逐卡一行；监控九宫格是汇总值（温度取最热、功耗取合计）。
 
-为什么不是 GTK/Qt 原生窗口：要保证在任意 x86-64 Linux 桌面「拷过去就能跑」，不引入 GUI 工具链依赖；
-系统自带的 Firefox 以 `--app` 模式打开时是一个独立的应用窗口（任务栏独立图标、无浏览器工具栏），体验与原生窗口接近。
+为什么不是 GTK/Qt 原生窗口：要保证在任意 x86-64 Linux 桌面「拷过去就能跑」，不引入 GUI 工具链依赖。
+启动时按「桌面默认浏览器 → 其它已装浏览器（含 Firefox）」的顺序尝试 `--app=URL` 应用模式，
+打开的是独立应用窗口（任务栏独立图标、无浏览器工具栏，体验接近原生窗口）；某个浏览器启动失败就自动试下一个，
+最后用 `xdg-open` 交给默认浏览器打开目标地址，每一步都会在终端打印 `browser:` / `[warn]` 结果便于排查。
+浏览器子进程会去掉 shell 里的 `http_proxy` 等代理变量并显式设置 `NO_PROXY=127.0.0.1,localhost,::1`，
+避免本地地址被代理劫持；脚本本身不需要任何第三方 Python 包。
 `gpustress-gui` 自带 `--no-browser`，没有图形环境时也能当本地控制台面板用。
 
 ## 命令行

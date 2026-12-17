@@ -3,8 +3,9 @@
 
 Why a local web app instead of a GTK/Qt binary: the tool must stay usable on
 any x86-64 desktop without dragging in a GUI toolkit stack.  Python 3 (stdlib
-only) serves one page on 127.0.0.1 and opens it in a chromeless Firefox app
-window; everything else - driver access, verification, reports - is still done
+only) serves one page on 127.0.0.1 and opens it in a chromeless browser app
+window (default browser first, Firefox fallback, xdg-open last); everything
+else - driver access, verification, reports - is still done
 by the gpustress binary itself, so the GUI can never disagree with the CLI.
 
 The server never writes to the device: it spawns the same command line a user
@@ -746,26 +747,140 @@ def pick_port(preferred):
     return port
 
 
+# (desktop-id hints, binaries, chromium-family flags)
+_APP_FAMILIES = (
+    (("edge",), ("microsoft-edge-stable", "microsoft-edge", "msedge"), True),
+    (("chrome",), ("google-chrome-stable", "google-chrome"), True),
+    (("chromium",), ("chromium", "chromium-browser"), True),
+    (("brave",), ("brave-browser", "brave"), True),
+    (("vivaldi",), ("vivaldi-stable", "vivaldi"), True),
+    (("opera",), ("opera",), True),
+    (("firefox",), ("firefox", "firefox-esr"), False),
+)
+
+
+def _browser_env():
+    """Browser env without proxies: the UI is on loopback only, and a proxy
+    inherited from the shell would swallow http://127.0.0.1:<port>/."""
+    env = os.environ.copy()
+    for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY",
+              "all_proxy", "ALL_PROXY", "ftp_proxy", "FTP_PROXY"):
+        env.pop(k, None)
+    env["no_proxy"] = env["NO_PROXY"] = "127.0.0.1,localhost,::1"
+    return env
+
+
+def _default_browser_ids():
+    ids = []
+    for cmd in (["xdg-settings", "get", "default-web-browser"],
+                ["xdg-mime", "query", "default", "text/html"],
+                ["xdg-mime", "query", "default", "x-scheme-handler/http"]):
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True,
+                                 timeout=3).stdout.strip()
+        except Exception:
+            out = ""
+        if out and out not in ids:
+            ids.append(out)
+    return ids
+
+
+def _app_candidates():
+    """(label, path, is_chromium) for browsers that understand --app=URL.
+
+    The desktop's default browser comes first so Edge/Chrome opens the UI in
+    its own window; other installed browsers (Firefox included) follow.
+    """
+    out, seen = [], set()
+
+    def add(bins):
+        for b in bins:
+            path = shutil.which(b)
+            if path and path not in seen:
+                seen.add(path)
+                out.append((b, path, b not in ("firefox", "firefox-esr")))
+                return
+
+    for bid in _default_browser_ids():
+        low = bid.lower()
+        for hints, bins, _ in _APP_FAMILIES:
+            if any(h in low for h in hints):
+                add(bins)
+    for _, bins, _ in _APP_FAMILIES:
+        add(bins)
+    return out
+
+
+def _launch(cmd, env, settle=1.0):
+    """Spawn a detached browser process and report whether it took off.
+
+    A browser that is already running hands the URL to the existing instance
+    and exits 0 - that counts as success.  A spawn error or a fast non-zero
+    exit is a failure, so the caller can try the next browser.
+    """
+    try:
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                start_new_session=True, env=env)
+    except Exception as e:
+        return False, str(e)
+    end = time.time() + settle
+    while time.time() < end:
+        rc = proc.poll()
+        if rc is not None:
+            return (True, "") if rc == 0 else (False, f"exit {rc}")
+        time.sleep(0.1)
+    return True, ""
+
+
 def open_window(url, browser):
-    """Open a chromeless app window; fall back to the default browser."""
+    """Open the UI in a chromeless app window, falling back to the desktop's
+    default browser.  Never fails silently: tells the user what happened."""
     if browser == "none":
         return
+
+    def say(msg):
+        print(msg, flush=True)
+
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        say(f"  browser: no graphical display; open {url} manually")
+        return
+    env = _browser_env()
+    failed = []
     if browser in ("auto", "firefox"):
-        ff = shutil.which("firefox")
-        if ff:
-            try:
-                subprocess.Popen([ff, "--app=" + url], stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL,
-                                 stdin=subprocess.DEVNULL, start_new_session=True)
-                return
-            except Exception:
-                pass
+        cands = _app_candidates()
         if browser == "firefox":
+            cands.sort(key=lambda c: 1 if c[2] else 0)
+            if not any(not c[2] for c in cands):
+                say("  [warn] firefox not found; trying the next browser")
+        for label, path, chromium in cands:
+            cmd = [path, "--app=" + url]
+            if chromium:
+                cmd[1:1] = ["--no-first-run", "--no-default-browser-check"]
+            ok, why = _launch(cmd, env)
+            if ok:
+                say(f"  browser: {label} --app  ({path})")
+                return
+            failed.append(f"{label} ({why})")
+            say(f"  [warn] {label} --app failed ({why}); trying the next browser")
+
+    xdg = shutil.which("xdg-open")
+    if xdg:
+        ok, why = _launch([xdg, url], env, settle=2.0)
+        if ok:
+            say(f"  browser: default  ({xdg})")
             return
+        failed.append(f"xdg-open ({why})")
     try:
-        webbrowser.open(url)
-    except Exception:
-        pass
+        if webbrowser.open(url):
+            say("  browser: default  (webbrowser)")
+            return
+    except Exception as e:
+        failed.append(f"webbrowser ({e})")
+    if failed:
+        say("  [warn] could not launch a browser: " + "; ".join(failed))
+    say(f"  [warn] open this URL manually: {url}")
 
 
 def main():
@@ -773,7 +888,10 @@ def main():
     ap.add_argument("--port", type=int, default=0, help="listen port (default: random free)")
     ap.add_argument("--no-browser", action="store_true", help="do not open a window")
     ap.add_argument("--browser", choices=["auto", "firefox", "default", "none"],
-                    default="auto")
+                    default="auto",
+                    help="auto: app window via default browser, then fallbacks | "
+                         "firefox: Firefox app window first | default: xdg-open | "
+                         "none: print the URL only")
     args = ap.parse_args()
 
     binary = find_binary()
