@@ -140,7 +140,8 @@ Listen on a fixed port (default: a free port chosen at start).
 Do not open a window; print the URL instead.
 .TP
 .B --browser MODE
-\fBauto\fR (default: Firefox app window, else default browser), \fBfirefox\fR,
+\fBfirefox\fR (default: Firefox app window, then other browsers),
+\fBauto\fR (desktop default browser app window first),
 \fBdefault\fR (system default browser tab) or \fBnone\fR (same as
 \fB--no-browser\fR).
 .SH ENVIRONMENT

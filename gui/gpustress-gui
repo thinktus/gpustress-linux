@@ -4,8 +4,8 @@
 Why a local web app instead of a GTK/Qt binary: the tool must stay usable on
 any x86-64 desktop without dragging in a GUI toolkit stack.  Python 3 (stdlib
 only) serves one page on 127.0.0.1 and opens it in a chromeless browser app
-window (default browser first, Firefox fallback, xdg-open last); everything
-else - driver access, verification, reports - is still done
+window (Firefox first by default, other browsers and xdg-open as fallbacks);
+everything else - driver access, verification, reports - is still done
 by the gpustress binary itself, so the GUI can never disagree with the CLI.
 
 The server never writes to the device: it spawns the same command line a user
@@ -887,10 +887,10 @@ def main():
     ap = argparse.ArgumentParser(description="gpustress GUI (local web app)")
     ap.add_argument("--port", type=int, default=0, help="listen port (default: random free)")
     ap.add_argument("--no-browser", action="store_true", help="do not open a window")
-    ap.add_argument("--browser", choices=["auto", "firefox", "default", "none"],
-                    default="auto",
-                    help="auto: app window via default browser, then fallbacks | "
-                         "firefox: Firefox app window first | default: xdg-open | "
+    ap.add_argument("--browser", choices=["firefox", "auto", "default", "none"],
+                    default="firefox",
+                    help="firefox (default): Firefox app window first | "
+                         "auto: app window via default browser | default: xdg-open | "
                          "none: print the URL only")
     args = ap.parse_args()
 
